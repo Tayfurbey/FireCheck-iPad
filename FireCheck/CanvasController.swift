@@ -258,7 +258,11 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     }
 
     /// Araç kutusunun kapladığı yükseklik: ilk satırlar altında kalmasın
-    private var topInset: CGFloat { (view.window?.safeAreaInsets.top ?? 24) + (view.bounds.width < 780 ? 116 : 64) }
+    private var topInset: CGFloat {
+        // Sekme çubuğu açıkken tuval durum çubuğunun altından başlar
+        let safe = view.window.map { max(0, $0.safeAreaInsets.top - view.convert(CGPoint.zero, to: nil).y) } ?? 24
+        return safe + (view.bounds.width < 780 ? 116 : 64)
+    }
 
     private var visibleDoc: CGRect {
         let z = max(canvas.zoomScale, 0.01), b = canvas.bounds

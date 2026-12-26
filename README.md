@@ -13,7 +13,7 @@ iPad ve Apple Pencil için kişisel not uygulaması (Swift, PencilKit). iPadOS 1
 Aynı IPA'yı aynı Apple ID ile **üzerine** yükle; notlar kalır.
 **Uygulamayı iPad'den silme: notlar da silinir.** Önce Ayarlar → *Yedek* sayfasından yedek al.
 
-## Özellikler (2.3)
+## Özellikler (2.4)
 
 **Sıfır kasma motoru.** Mürekkep sayfa bazlı (`sayfalar/<pageID>.drawing`) artımlı olarak saklanır; eski tek `ink.drawing` notlarıyla geriye dönük tam uyumludur. İkili arama, artımlı çizgi indeksi, yalnızca değişen sayfanın önizlemesini yenileme, belge başına PDF önbellek kilidi ve hafif geri alma kopyaları uzun PDF ve ders notlarını hızlı tutar.
 
@@ -41,7 +41,8 @@ Bağlantılar, bantlar ve PDF içi bağlantılar gezinme aracında (el) dokununc
 **Sayfalar.** Önizleme, yer imi, PDF içindekiler, yorumlar, not içi arama; toplu çoğaltma, silme, paylaşma, başka nota kopyalama; 12 kâğıt, 6 renk, 5 sayfa boyutu ve geniş tahta. PDF'in sağına yazı alanı açılabilir (`⋯` menüsü).
 Kutular ve şekiller taşınırken birbirine, sayfa ortasına ve kareli kâğıtta ızgaraya hizalanır.
 
-**Not.** Tek geri alma geçmişi, sürüm geçmişi, yan yana iki not, PDF/PNG/metin dışa aktarma (sayfa aralığı ve kalite).
+**Not.** Tek geri alma geçmişi, sürüm geçmişi, yan yana iki not, sekmeler, PDF/PNG/metin dışa aktarma (sayfa aralığı ve kalite).
+`⋯` → Notlar: *Bu notu yanda da aç* aynı PDF'in başka sayfasını salt okunur gösterir; *Yeni sekmede not aç* notlar arasında kaldığın sayfayı kaybetmeden geçirir (en çok 8 sekme).
 
 **Çalışma.** Aralıklı tekrarlı kartlar, çoktan seçmeli test, CSV/Anki metni içe aktarma, nottan kart hazırlama, çalışma sayacı.
 

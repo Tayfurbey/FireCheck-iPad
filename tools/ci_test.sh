@@ -10,4 +10,4 @@ until [ "$(gh run view "$ID" --json status -q .status 2>/dev/null)" = completed 
 gh run view "$ID" --json conclusion,jobs -q '.conclusion, (.jobs[]|.name+" "+.conclusion+" "+.startedAt+" "+.completedAt)'
 mkdir -p "shots/$ID" && gh run download "$ID" -D "shots/$ID"
 grep -rhE "error:|Test Case.*(passed|failed)|Fatal|Terminating|^HIZ" "shots/$ID" --include=test.log | sort -u | cut -c1-300 | head -70
-for p in ink text audio files tools study daily folder; do ../iPad-Tablet/.venv/Scripts/python.exe tools/sheet.py "shots/$ID" $p shots/$p.png & done; wait
+for p in ink text audio files tools study daily folder tabs; do ../iPad-Tablet/.venv/Scripts/python.exe tools/sheet.py "shots/$ID" $p shots/$p.png & done; wait

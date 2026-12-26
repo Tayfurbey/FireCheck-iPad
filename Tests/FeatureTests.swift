@@ -765,4 +765,34 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(e.openNote, m.note.id)
         XCTAssertEqual(e.openPage, src)
     }
+
+    // MARK: 2.4
+
+    /// Yandaki salt okunur kopya asıl notu izler, kendisi hiçbir şey yazmaz
+    func testMirrorIsReadOnly() throws {
+        let m = model(pages: [Page(), Page()]), s = m.store
+        m.tools.kind = .pen
+        m.currentPage = 1
+        let r = EditorModel(mirroring: m)
+        XCTAssertTrue(r.readOnly)
+        XCTAssertEqual(r.startPage, m.note.pages[1].id)
+        m.inkChanged(PKDrawing(strokes: [line(100, 100, 200, 100)]))
+        r.mirror(m)
+        XCTAssertEqual(r.cachedStrokes.count, 1)
+        m.deletePages([m.note.pages[1].id])
+        r.mirror(m)
+        XCTAssertEqual(r.note.pages.count, 1)
+        // Kopyadaki hiçbir işlem notu, dosyayı ya da kayıtlı aracı değiştirmez
+        r.tools.kind = .laser
+        r.addPage()
+        r.saveNow()
+        r.close()
+        m.saveNow()
+        s.flush()
+        XCTAssertEqual(m.note.pages.count, 1)
+        XCTAssertEqual(ToolSettings.load().kind, .pen)
+        let d = Store(root: s.root)
+        XCTAssertEqual(d.notes[0].pages.count, 1)
+        XCTAssertEqual(try d.loadInk(m.note.id).strokes.count, 1)
+    }
 }

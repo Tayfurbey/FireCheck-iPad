@@ -1,5 +1,6 @@
 import AVFoundation
 import PDFKit
+import Combine
 import PencilKit
 import SwiftUI
 
@@ -221,7 +222,7 @@ final class EditorModel: ObservableObject {
             guard tools != oldValue else { return }
             if oldValue.kind != tools.kind, oldValue.kind != .eraser, oldValue.kind != .laser { previousTool = oldValue.kind }
             if tools.kind.isPen, tools.lastPen != tools.kind { tools.lastPen = tools.kind }
-            tools.store()
+            if mirrorLink == nil { tools.store() }
             if tools.kind != .text { selectedItem = nil }
             if tools.kind != .lasso { selection = nil }
             controller?.applyTool()
@@ -250,6 +251,8 @@ final class EditorModel: ObservableObject {
     let store: Store
     let audio = AudioEngine()
     let startPage: UUID?
+    /// Yandaki salt okunur kopyada asıl notun değişikliklerini izler
+    private var mirrorLink: AnyCancellable?
     var drawing = PKDrawing()
     private(set) var cachedRects: [CGRect] = []
     private var pageIndexMap: [UUID: Int] = [:]
@@ -296,6 +299,30 @@ final class EditorModel: ObservableObject {
             self?.saveNow()
         }
         audio.onTick = { [weak self] in self?.controller?.updateReplay() }
+    }
+
+    /// Aynı notun yanda duran salt okunur görünümü. Diske yazmaz; `main` değiştikçe yenilenir.
+    init(mirroring main: EditorModel) {
+        note = main.note
+        store = main.store
+        startPage = main.note.pages.indices.contains(main.currentPage) ? main.note.pages[main.currentPage].id : nil
+        drawing = main.drawing
+        readOnly = true
+        tools.kind = .hand
+        rebuildStrokeIndex()
+        pageInkVersion = main.pageInkVersion
+        mirrorLink = main.objectWillChange.debounce(for: .milliseconds(600), scheduler: DispatchQueue.main).sink { [weak self, weak main] _ in
+            if let main { self?.mirror(main) }
+        }
+    }
+
+    func mirror(_ main: EditorModel) {
+        guard note != main.note || pageInkVersion != main.pageInkVersion else { return }
+        note = main.note
+        drawing = main.drawing
+        rebuildStrokeIndex()
+        pageInkVersion = main.pageInkVersion
+        controller?.reloadAll()
     }
 
     func refreshLayoutCache() {

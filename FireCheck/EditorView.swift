@@ -16,31 +16,153 @@ struct Floating: ViewModifier {
     }
 }
 
-/// Bir ya da yan yana iki notu barındırır. Biri kapanınca öteki, modeli ve kaydedilmemiş yazısıyla açık kalır.
+/// Bir ya da yan yana iki notu ve sekmeleri barındırır. Biri kapanınca öteki, modeli ve kaydedilmemiş yazısıyla açık kalır.
 struct EditorHost: View {
     @EnvironmentObject var store: Store
     @State private var notes: [OpenNote]
+    @State private var tabs: [UUID]
+    @State private var goTo: OpenNote?
+    @State private var closing: UUID?
+    @State private var adding = false
+    @State private var focus = false
     let onClose: () -> Void
 
+    /// Kitaplığa dönünce sekmeler ve kalınan sayfalar uygulama kapanana dek durur
+    private static var session: [UUID] = []
+    private static var places: [UUID: UUID] = [:]
+    private static let limit = 8
+
     init(first: OpenNote, onClose: @escaping () -> Void) {
+        let old = Self.session
+        var first = first
+        if old.contains(first.id), first.page == nil { first.page = Self.places[first.id] }
         _notes = State(initialValue: [first])
+        _tabs = State(initialValue: old.contains(first.id) ? old : Array(old.suffix(Self.limit - 1)) + [first.id])
+        self.onClose = onClose
+    }
+
+    /// Silinen ya da kilitlenen notun sekmesi görünmez
+    private var visible: [Note] {
+        tabs.compactMap { id in store.note(id).flatMap { n in shown(id) || (n.trashedAt == nil && !store.isLocked(n.folderID)) ? n : nil } }
+    }
+    private func shown(_ id: UUID) -> Bool { notes.contains { $0.id == id } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if visible.count > 1, !focus { strip }
+            HStack(spacing: 0) {
+                ForEach(notes) { o in
+                    EditorView(note: o.note, page: o.page, store: store, other: notes.first { $0.id != o.id }?.id, goTo: o.id == notes.first?.id ? goTo : nil) {
+                        if notes.count > 1 {
+                            notes.removeAll { $0.id == o.id }
+                            if let n = notes.first, !tabs.contains(n.id) { tabs.append(n.id) }
+                        } else {
+                            Self.session = visible.count > 1 ? tabs : []
+                            onClose()
+                        }
+                    } onOpen: { n, side, page in
+                        // Diskteki en yeni hâliyle aç
+                        guard let fresh = store.note(n), !shown(n) else { return }
+                        if side { notes.append(OpenNote(note: fresh, page: page)); return }
+                        guard let i = notes.firstIndex(where: { $0.id == o.id }) else { return }
+                        notes[i] = OpenNote(note: fresh, page: page ?? Self.places[n])
+                        if !tabs.contains(n) { tabs.insert(n, at: (tabs.firstIndex(of: o.id) ?? tabs.count - 1) + 1) }
+                        if let closing { tabs.removeAll { $0 == closing } }
+                        if tabs.count > Self.limit, let old = tabs.firstIndex(where: { !shown($0) }) { tabs.remove(at: old) }
+                        closing = nil
+                        goTo = nil
+                    } onLeave: { Self.places[o.id] = $0 }
+                    .overlay(alignment: .leading) {
+                        if o.id != notes.first?.id { Rectangle().fill(Color(.separator)).frame(width: 1).ignoresSafeArea() }
+                    }
+                }
+            }
+        }
+        .onPreferenceChange(FocusKey.self) { focus = $0 }
+        .sheet(isPresented: $adding) {
+            NotePicker(title: "Yeni sekme", exclude: Set(notes.map(\.id))) { show($0.id) }.environmentObject(store)
+        }
+    }
+
+    private var strip: some View {
+        HStack(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) { ForEach(visible) { tab($0) } }
+            }
+            Button { adding = true } label: { Image(systemName: "plus").frame(width: 44, height: 40).contentShape(Rectangle()) }
+                .accessibilityLabel("Yeni sekme").accessibilityIdentifier("newTab")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(slate)
+        .padding(.leading, 12)
+        .frame(height: 44)
+        .background(Color(.systemGray6).ignoresSafeArea(edges: .top))
+    }
+
+    private func tab(_ n: Note) -> some View {
+        let on = shown(n.id)
+        return HStack(spacing: 0) {
+            Button { show(n.id) } label: {
+                Text(n.title).font(.subheadline.weight(on ? .semibold : .regular)).lineLimit(1).frame(maxWidth: 180).padding(.leading, 12).frame(height: 36).contentShape(Rectangle())
+            }
+            .accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("tab")
+            // Yandaki not kendi geri okuyla kapanır
+            if n.id == notes.first?.id || !on {
+                Button { close(n.id) } label: { Image(systemName: "xmark").font(.caption2.bold()).frame(width: 36, height: 36).contentShape(Rectangle()) }
+                    .accessibilityLabel(n.title + " sekmesini kapat").accessibilityIdentifier("closeTab")
+            } else { Color.clear.frame(width: 12, height: 1) }
+        }
+        .fixedSize()
+        .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color(.systemBackground) : Color(.systemGray5)))
+    }
+
+    private func show(_ id: UUID) {
+        guard !shown(id), let n = store.note(id) else { return }
+        goTo = OpenNote(note: n, page: Self.places[id])
+    }
+
+    private func close(_ id: UUID) {
+        guard id == notes.first?.id else { tabs.removeAll { $0 == id }; return }
+        // Açık sekme kapanınca komşusuna geçilir
+        let list = visible.map(\.id), i = list.firstIndex(of: id) ?? 0
+        guard let next = (list[(i + 1)...] + list[..<i].reversed()).first(where: { !shown($0) }) else { return }
+        closing = id
+        show(next)
+    }
+}
+
+/// Odak modunda sekme çubuğu da gizlenir
+private struct FocusKey: PreferenceKey {
+    static var defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// Aynı notun başka bir sayfası, yalnızca okumak için. Asıl taraftaki yazılar kısa bir gecikmeyle burada da görünür.
+private struct ReferencePane: View {
+    @StateObject private var model: EditorModel
+    let onGo: (Int) -> Void
+    let onClose: () -> Void
+
+    init(main: EditorModel, onGo: @escaping (Int) -> Void, onClose: @escaping () -> Void) {
+        _model = StateObject(wrappedValue: EditorModel(mirroring: main))
+        self.onGo = onGo
         self.onClose = onClose
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(notes) { o in
-                EditorView(note: o.note, page: o.page, store: store, other: notes.first { $0.id != o.id }?.id) {
-                    if notes.count > 1 { notes.removeAll { $0.id == o.id } } else { onClose() }
-                } onOpen: { n, side, page in
-                    // Diskteki en yeni hâliyle aç
-                    guard let fresh = store.note(n), !notes.contains(where: { $0.id == n }) else { return }
-                    if side { notes.append(OpenNote(note: fresh, page: page)) } else if let i = notes.firstIndex(where: { $0.id == o.id }) { notes[i] = OpenNote(note: fresh, page: page) }
-                }
-                .overlay(alignment: .leading) {
-                    if o.id != notes.first?.id { Rectangle().fill(Color(.separator)).frame(width: 1).ignoresSafeArea() }
-                }
+        ZStack(alignment: .top) {
+            CanvasHost(model: model).ignoresSafeArea(.container)
+            Color.clear.frame(height: 0).background(Color(.systemGray6).opacity(0.94).ignoresSafeArea(edges: .top))
+            HStack(spacing: 0) {
+                Button(action: onClose) { Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel("Yandaki sayfayı kapat").accessibilityIdentifier("closeRef")
+                Text("\(model.currentPage + 1) / \(model.note.pages.count) · salt okunur").font(.footnote.monospacedDigit()).lineLimit(1).accessibilityIdentifier("refPage")
+                Button { onGo(model.currentPage) } label: { Image(systemName: "pencil.line").frame(width: 44, height: 44).contentShape(Rectangle()) }
+                    .accessibilityLabel("Bu sayfaya yaz").accessibilityIdentifier("goRef")
             }
+            .buttonStyle(.plain).foregroundStyle(slate)
+            .modifier(Floating())
+            .padding(.top, 4)
         }
     }
 }
@@ -61,20 +183,41 @@ struct EditorView: View {
     @State private var share: ShareFile?
     @State private var sheet: EditorSheet?
     @State private var exporting = false
+    @State private var showRef = false
     let other: UUID?
+    /// Sekmeden istenen not
+    let goTo: OpenNote?
     let onClose: () -> Void
     let onOpen: (UUID, Bool, UUID?) -> Void
+    /// Not kapanırken kalınan sayfa
+    let onLeave: (UUID) -> Void
 
     private enum Importer { case pdf, audio }
 
-    init(note: Note, page: UUID?, store: Store, other: UUID?, onClose: @escaping () -> Void, onOpen: @escaping (UUID, Bool, UUID?) -> Void) {
+    init(note: Note, page: UUID?, store: Store, other: UUID?, goTo: OpenNote?, onClose: @escaping () -> Void, onOpen: @escaping (UUID, Bool, UUID?) -> Void, onLeave: @escaping (UUID) -> Void) {
         _model = StateObject(wrappedValue: EditorModel(note: note, startPage: page, store: store))
         self.other = other
+        self.goTo = goTo
+        self.onLeave = onLeave
         self.onClose = onClose
         self.onOpen = onOpen
     }
 
     var body: some View {
+        HStack(spacing: 0) {
+            editor
+            if showRef {
+                Rectangle().fill(Color(.separator)).frame(width: 1).ignoresSafeArea()
+                ReferencePane(main: model) { model.controller?.scroll(toPage: $0) } onClose: { showRef = false }
+            }
+        }
+        .preference(key: FocusKey.self, value: model.focus)
+        .onChange(of: goTo?.id) { id in
+            if let id { open(id, beside: false, page: goTo?.page) }
+        }
+    }
+
+    private var editor: some View {
         GeometryReader { g in
             ZStack(alignment: .top) {
                 CanvasHost(model: model).ignoresSafeArea(.container)
@@ -151,8 +294,13 @@ struct EditorView: View {
 
     private func open(_ id: UUID, beside: Bool, page: UUID? = nil) {
         guard id != model.note.id, id != other else { return }
-        if !beside { model.close() }
+        if !beside { leave() }
         onOpen(id, beside, page)
+    }
+
+    private func leave() {
+        model.close()
+        if model.note.pages.indices.contains(model.currentPage) { onLeave(model.note.pages[model.currentPage].id) }
     }
 
     // MARK: Pencereler
@@ -175,7 +323,7 @@ struct EditorView: View {
         case .recordings: RecordingsSheet(model: model)
         case .cards: CardsFromNote(model: model)
         case let .notePicker(why):
-            NotePicker(title: why == .link ? "Bağlanacak not" : why == .beside ? "Yanda aç" : "Nota geç", exclude: Set([model.note.id, other].compactMap { $0 })) { n in
+            NotePicker(title: why == .link ? "Bağlanacak not" : why == .beside ? "Yanda aç" : "Yeni sekme", exclude: Set([model.note.id, other].compactMap { $0 })) { n in
                 if why == .link { model.edit(model.selectedItem) { $0.link = "note:\(n.id.uuidString)" } } else { open(n.id, beside: why == .beside) }
             }
         }
@@ -227,7 +375,7 @@ struct EditorView: View {
 
     private var backCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Button { model.close(); onClose() } label: { barIcon("arrow.left") }
+            Button { leave(); onClose() } label: { barIcon("arrow.left") }
                 .accessibilityLabel("Notlara dön").accessibilityIdentifier("back")
                 .tint(slate)
                 .modifier(Floating())
@@ -292,8 +440,11 @@ struct EditorView: View {
                 Button { model.focus = true } label: { Label("Odak modu", systemImage: "arrow.up.left.and.arrow.down.right") }
             } label: { Label("Görünüm", systemImage: "eye") }
             Menu {
-                Button { sheet = .notePicker(.switchTo) } label: { Label("Başka nota geç", systemImage: "arrow.triangle.swap") }
-                if other == nil { Button { sheet = .notePicker(.beside) } label: { Label("Yanda ikinci not aç", systemImage: "rectangle.split.2x1") } }
+                Button { sheet = .notePicker(.switchTo) } label: { Label("Yeni sekmede not aç", systemImage: "plus.rectangle.on.rectangle") }
+                if other == nil, !showRef {
+                    Button { model.controller?.pullInk(); showRef = true } label: { Label("Bu notu yanda da aç", systemImage: "doc.on.doc") }
+                }
+                if other == nil, !showRef { Button { sheet = .notePicker(.beside) } label: { Label("Yanda ikinci not aç", systemImage: "rectangle.split.2x1") } }
             } label: { Label("Notlar", systemImage: "rectangle.stack") }
             Menu {
                 Button { sheet = .cards } label: { Label("Kart hazırla", systemImage: "rectangle.on.rectangle.angled") }

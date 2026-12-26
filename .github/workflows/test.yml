@@ -6,7 +6,7 @@ on:
     inputs:
       tests:
         description: "| ayrı makine, boşluk aynı makinede sırayla"
-        default: "unit testText|testInk testAudio|testTools testStudy|testFiles|testDaily testFolder"
+        default: "unit testText|testInk testAudio|testTools testStudy|testFiles testTabs|testDaily testFolder"
 permissions:
   contents: read
 jobs:
