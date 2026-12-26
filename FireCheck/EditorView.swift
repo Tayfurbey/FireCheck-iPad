@@ -78,6 +78,8 @@ struct EditorHost: View {
                 }
             }
         }
+        // Durum çubuğu gizli: onun yeri de kullanılır
+        .ignoresSafeArea(.container, edges: .top)
         .onPreferenceChange(FocusKey.self) { focus = $0 }
         .sheet(isPresented: $adding) {
             NotePicker(title: "Yeni sekme", exclude: Set(notes.map(\.id))) { show($0.id) }.environmentObject(store)
@@ -158,7 +160,6 @@ private struct ReferencePane: View {
     var body: some View {
         ZStack(alignment: .top) {
             CanvasHost(model: model).ignoresSafeArea(.container)
-            Color.clear.frame(height: 0).background(Color(.systemGray6).opacity(0.94).ignoresSafeArea(edges: .top))
             HStack(spacing: 0) {
                 Button(action: onClose) { Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .accessibilityLabel("Yandaki sayfayı kapat").accessibilityIdentifier("closeRef")
@@ -168,7 +169,7 @@ private struct ReferencePane: View {
             }
             .buttonStyle(.plain).foregroundStyle(slate)
             .modifier(Floating())
-            .padding(.top, 4)
+            .padding(.top, 6)
         }
         // Bağlantı, yorum ve sözlük pencerelerini asıl taraf açar
         .onChange(of: model.openNote) { id in
@@ -242,15 +243,12 @@ struct EditorView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 12)
                         .accessibilityLabel("Odaktan çık").accessibilityIdentifier("exitFocus")
                 } else {
-                    // Durum çubuğunun arkası
-                    Color.clear.frame(height: 0).background(Color(.systemGray6).opacity(0.94).ignoresSafeArea(edges: .top))
-                    bars(g.size.width).padding(.horizontal, 12).padding(.top, 4)
+                    bars(g.size.width).padding(.horizontal, 12).padding(.top, 6)
                 }
-                VStack {
-                    Spacer()
-                    if model.isFresh, !model.zoomPanel { starter.padding(.bottom, 44) }
+                if !model.focus, !model.zoomPanel {
+                    cornerExport.padding(6).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .ignoresSafeArea(.container, edges: .bottom).ignoresSafeArea(.keyboard)
                 }
-                .ignoresSafeArea(.keyboard)
                 if showPages {
                     Color.black.opacity(0.08).ignoresSafeArea().onTapGesture { showPages = false }
                     ContentPanel(model: model, other: other, templates: { sheet = .paper([.new]) }) { ids in
@@ -502,28 +500,14 @@ struct EditorView: View {
         return model.isFresh ? [.note] : [.page, .note, .new]
     }
 
-    /// Boş notun altındaki hızlı başlangıç satırı
-    private var starter: some View {
-        HStack(spacing: 24) {
-            start("Çizgili", "text.justify") { model.setPaper(style: .lined) }
-            start("Kareli", "squareshape.split.3x3") { model.setPaper(style: .grid) }
-            start("Noktalı", "circle.grid.3x3") { model.setPaper(style: .dotted) }
-            Divider().frame(height: 26)
-            start("İçe aktar", "square.and.arrow.down") { importer = .pdf }
-            if VNDocumentCameraViewController.isSupported { start("Tara", "doc.viewfinder") { showScan = true } }
-            start("Şablonlar", "doc.text.image") { sheet = .paper([.note]) }.accessibilityIdentifier("templates")
+    /// Sağ alttaki belli belirsiz dışa aktarma düğmesi
+    private var cornerExport: some View {
+        Button { sheet = .export } label: {
+            Image(systemName: "square.and.arrow.up").font(.system(size: 13)).frame(width: 36, height: 36).contentShape(Rectangle())
         }
-        .font(.system(size: 16, weight: .semibold))
-        .foregroundStyle(slate)
-        .tint(slate)
-        .lineLimit(1)
-        .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(Color(model.note.paper.background).opacity(0.9), in: Capsule())
-        .environment(\.colorScheme, model.note.paper.isDark ? .dark : .light)
-    }
-
-    private func start(_ t: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Label(t, systemImage: icon) }.buttonStyle(.plain)
+        .buttonStyle(.plain).foregroundStyle(model.note.paper.isDark ? Color.white : Color.black).opacity(0.22)
+        .disabled(exporting)
+        .accessibilityLabel("Dışa aktarma seçenekleri").accessibilityIdentifier("cornerExport")
     }
 
     private func export(_ kind: Int, _ o: PaperRenderer.Options) {

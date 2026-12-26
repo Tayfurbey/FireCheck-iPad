@@ -25,6 +25,9 @@ final class FlowTests: XCTestCase {
     private func newNote() {
         XCTAssertTrue(app.buttons["newNote"].waitForExistence(timeout: 20))
         app.buttons["newNote"].tap()
+        // Önce kâğıt sorulur
+        XCTAssertTrue(app.buttons["sheetOK"].waitForExistence(timeout: 10))
+        app.buttons["sheetOK"].tap()
         XCTAssertTrue(app.buttons["tool-pen"].waitForExistence(timeout: 10))
         sleep(1)
     }
@@ -213,9 +216,7 @@ final class FlowTests: XCTestCase {
     func testPaper() {
         launch()
         XCTAssertTrue(app.buttons["newNote"].waitForExistence(timeout: 20))
-        hit("newKind")
-        sleep(1)
-        app.buttons["Şablondan…"].tap()
+        app.buttons["newNote"].tap()
         XCTAssertTrue(app.buttons["paperCategory-Etkinlik"].waitForExistence(timeout: 5))
         sleep(2)
         shot("galeri-1-defter")

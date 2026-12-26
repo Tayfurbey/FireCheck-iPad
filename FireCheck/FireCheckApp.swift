@@ -37,6 +37,6 @@ struct FireCheckApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { LibraryView().environmentObject(store).environment(\.locale, Locale(identifier: "tr_TR")) }
+        WindowGroup { LibraryView().environmentObject(store).environment(\.locale, Locale(identifier: "tr_TR")).statusBarHidden().persistentSystemOverlays(.hidden) }
     }
 }

@@ -82,7 +82,7 @@ struct LibraryView: View {
         }
         .tint(accent)
         .fullScreenCover(item: $open) { o in
-            EditorHost(first: o) { open = nil }.environmentObject(store)
+            EditorHost(first: o) { open = nil }.environmentObject(store).statusBarHidden().persistentSystemOverlays(.hidden)
         }
         .sheet(isPresented: $decks) { DecksView().environmentObject(store) }
         .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
@@ -298,11 +298,11 @@ struct LibraryView: View {
                     } label: { Image(systemName: "ellipsis.circle").font(.system(size: 22)).frame(width: 40, height: 40) }
                         .tint(slate).accessibilityLabel("Görünüm ve sıralama").accessibilityIdentifier("libraryMenu")
                     Menu {
-                        Button { templates = true } label: { Label("Şablondan…", systemImage: "doc.text.image") }.accessibilityIdentifier("newFromTemplate")
                         ForEach(PageSize.allCases) { s in Button { create(s) } label: { Label(s.title, systemImage: s == .board ? "rectangle.dashed" : s == .square ? "square" : s.aspect > 1 ? "rectangle.portrait" : "rectangle") } }
                     } label: { Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 40) }
                         .tint(slate).accessibilityLabel("Yeni not türü").accessibilityIdentifier("newKind")
-                    Button { create() } label: {
+                    // Önce kâğıt sorulur; ayarlardaki kâğıt seçili gelir
+                    Button { templates = true } label: {
                         Label("Yeni", systemImage: "plus").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 18).frame(height: 40)
                             .background(accent, in: RoundedRectangle(cornerRadius: 8))

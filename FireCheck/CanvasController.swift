@@ -254,16 +254,16 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         if abs(canvas.contentSize.width - content.width) > 0.5 || abs(canvas.contentSize.height - content.height) > 0.5 {
             canvas.contentSize = content
         }
-        let side = max(0, (canvas.bounds.width - content.width) / 2)
+        // Ekrandan geniş sayfa iki yana ekranın üçte biri kadar daha kayar. Pay yakınlaştıkça açılır ki sığmış sayfa yerinde dursun.
+        let screen = canvas.bounds.width, over = screen > 0 ? content.width / screen - 1 : 0
+        let side = over > 0 ? screen / 3 * min(1, over / 0.15) : max(0, (screen - content.width) / 2)
         let inset = UIEdgeInsets(top: topInset, left: side, bottom: zoomPanel == nil ? 140 : 380, right: side)
         if canvas.contentInset != inset { canvas.contentInset = inset }
     }
 
     /// Araç kutusunun kapladığı yükseklik: ilk satırlar altında kalmasın
     private var topInset: CGFloat {
-        // Sekme çubuğu açıkken tuval durum çubuğunun altından başlar
-        let safe = view.window.map { max(0, $0.safeAreaInsets.top - view.convert(CGPoint.zero, to: nil).y) } ?? 24
-        return safe + (view.bounds.width < 780 ? 116 : 64)
+        view.bounds.width < 780 ? 118 : 66
     }
 
     private var visibleDoc: CGRect {
