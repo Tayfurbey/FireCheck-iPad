@@ -148,7 +148,7 @@ final class FlowTests: XCTestCase {
         app.buttons["play"].tap()
         sleep(3)
         shot("audio-5-recovered")
-        app.buttons["playerMenu"].tap()
+        hit("playerMenu")
         sleep(1)
         shot("audio-6-list")
         let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Kayıt 1 ·'")).firstMatch

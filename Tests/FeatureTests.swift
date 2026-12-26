@@ -877,7 +877,17 @@ final class FeatureTests: XCTestCase {
         }
         let whole = try Data(contentsOf: raw)
         XCTAssertEqual(whole.first, 0xFF, "ADTS değil")
-        try whole.prefix(whole.count * 6 / 10 + 7).write(to: raw)
+        let cut = [UInt8](whole.prefix(whole.count * 6 / 10 + 7))
+        try Data(cut).write(to: raw)
+        // Dosyada bütün kalan ADTS çerçeveleri: her biri 1024 örnek
+        var at = 0, frames = 0
+        while at + 7 <= cut.count, cut[at] == 0xFF {
+            let len = Int(cut[at + 3] & 3) << 11 | Int(cut[at + 4]) << 3 | Int(cut[at + 5] >> 5)
+            guard len > 7, at + len <= cut.count else { break }
+            at += len; frames += 1
+        }
+        let left = Double(frames) * 1024 / 44100
+        XCTAssertGreaterThan(left, 4)
         var empty = r
         empty.id = UUID()
         try Data().write(to: m0.dir.appendingPathComponent(empty.file))
@@ -890,7 +900,7 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(m.note.recordings.count, 1, "içi boş kayıt listede kalmaz")
         r = try XCTUnwrap(m.note.recordings.first)
         XCTAssertNil(r.ext)
-        XCTAssertEqual(r.duration, 6, accuracy: 0.6)
+        XCTAssertEqual(r.duration, left, accuracy: 0.15)
         XCTAssertEqual(try AVAudioPlayer(contentsOf: m.dir.appendingPathComponent(r.file)).duration, r.duration, accuracy: 0.3)
         XCTAssertFalse(FileManager.default.fileExists(atPath: raw.path))
         XCTAssertNil(Store(root: s.root).note(id)?.recordings.first?.ext)
