@@ -533,7 +533,7 @@ struct Toolbox<Insert: View>: View {
             .accessibilityIdentifier("playTime")
         Menu {
             Section("Kayıtlar") {
-                ForEach(model.note.recordings) { r in Button("\(r.name) · \(clock(r.duration))") { model.play(r) } }
+                ForEach(model.recordings) { r in Button("\(r.name) · \(clock(r.duration))") { model.play(r) } }
             }
             Picker("Hız", selection: $audio.rate) {
                 ForEach([0.75, 1, 1.25, 1.5, 2] as [Float], id: \.self) { Text("\($0, specifier: "%g")×").tag($0) }

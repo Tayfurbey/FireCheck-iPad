@@ -13,7 +13,7 @@ iPad ve Apple Pencil için kişisel not uygulaması (Swift, PencilKit). iPadOS 1
 Aynı IPA'yı aynı Apple ID ile **üzerine** yükle; notlar kalır.
 **Uygulamayı iPad'den silme: notlar da silinir.** Önce Ayarlar → *Yedek ve geri yükleme* sayfasından yedek al.
 
-## Özellikler (2.6)
+## Özellikler (2.7)
 
 **Sıfır kasma motoru.** Mürekkep sayfa bazlı (`sayfalar/<pageID>.drawing`) artımlı olarak saklanır; eski tek `ink.drawing` notlarıyla geriye dönük tam uyumludur. İkili arama, artımlı çizgi indeksi, yalnızca değişen sayfanın önizlemesini yenileme, belge başına PDF önbellek kilidi ve hafif geri alma kopyaları uzun PDF ve ders notlarını hızlı tutar.
 
@@ -36,7 +36,7 @@ PDF'te kement satırındaki tırnak düğmesiyle bir alanı **alıntıla**, iste
 **Metin.** Yazı tipi, kalın/italik/altı çizili, hizalama, yapışkan not, kod bloğu, madde ve yapılacaklar listesi, sesli okuma; web, sayfa ya da not bağlantısı.
 Bağlantılar, bantlar ve PDF içi bağlantılar gezinme aracında (el) dokununca çalışır.
 
-**Ses.** Kayıt, yazıyla eşli oynatma, ses dosyası ekleme, yazıya dökme (cihaz desteklemiyorsa Apple'a göndermeden önce sorar).
+**Ses.** Kayıt (uygulama kayıt sırasında kapansa da not yeniden açılınca kurtarılır), yazıyla eşli oynatma, ses dosyası ekleme, yazıya dökme (cihaz desteklemiyorsa Apple'a göndermeden önce sorar).
 
 **Sayfalar.** Önizleme, yer imi, PDF içindekiler, yorumlar, not içi arama; toplu çoğaltma, döndürme, silme, paylaşma, başka nota kopyalama; 5 sayfa boyutu ve geniş tahta. Tek sayfa: `⋯` → Görünüm → *Bu sayfayı sağa döndür*. PDF'in sağına yazı alanı açılabilir (`⋯` menüsü).
 Kutular ve şekiller taşınırken birbirine, sayfa ortasına ve kareli ya da noktalı kâğıtta ızgaraya hizalanır.

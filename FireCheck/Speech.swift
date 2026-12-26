@@ -14,7 +14,8 @@ final class Transcriber: ObservableObject {
 
     func cancel() { cancelled = true }
 
-    func run(_ r: Recording, url: URL) async throws -> [TranscriptLine] {
+    /// `complete` false: kullanıcı yarıda durdurdu
+    func run(_ r: Recording, url: URL) async throws -> (lines: [TranscriptLine], complete: Bool) {
         let auth = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
         guard auth == .authorized else { throw Self.fail("Konuşma tanıma izni kapalı. Ayarlar → Fire Check'ten aç.") }
         guard let rec = Self.recognizer, rec.isAvailable else { throw Self.fail("Konuşma tanıma şu an kullanılamıyor.") }
@@ -40,7 +41,7 @@ final class Transcriber: ObservableObject {
             progress = at / max(total, 0.1)
         }
         if out.isEmpty, !cancelled { throw Self.fail("Kayıtta anlaşılır konuşma bulunamadı.") }
-        return out
+        return (out, at >= total)
     }
 
     private static func fail(_ t: String) -> NSError { NSError(domain: "FireCheck", code: 3, userInfo: [NSLocalizedDescriptionKey: t]) }

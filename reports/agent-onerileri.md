@@ -13,13 +13,11 @@ On agent rolüne kendi alanlarında ne eksik olduğu soruldu. Kod okunarak yazı
 - PDF karanlık görünümünde siyah metin ekranda görünmüyordu.
 - Yakın yazmada satır başı kâğıdın satır aralığına uymuyordu.
 
-## Önce yapılması önerilenler
-| Öneri | Neden | Efor |
-|---|---|---|
-| Ses kaydını kayıt sürerken nota yazmak, açılışta yarım kaydı kurtarmak | Uygulama kapanırsa kayıt listede görünmüyor | O |
-| Kapanışta yazılamayan notu yeniden denemek | Disk doluyken not kapanırsa son yazılar kayboluyor | O |
-| Yarıda kesilen dökümün tam dökümü ezmemesi | "Yeniden dök" durdurulunca eskisi gidiyor | K |
-| Kartlar: "Kolay"dan sonra "İyi" aralığı kısaltıyor; deste onaysız siliniyor | Tekrar düzeni ve veri kaybı | K |
+## 2.7'de yapılanlar
+- Ses kaydı kayıt başlar başlamaz nota yazılıyor; uygulama kapanırsa not açılınca kurtarılıyor.
+- Diske yazılamayan not bellekte tutulup 15 saniyede bir yeniden deneniyor; uyarı not açıkken de görünüyor. Uygulama tamamen kapanırsa yazılamayan kısım yine kaybolur.
+- Yarıda kesilen döküm, var olan dökümün yerine geçmiyor.
+- "Kolay"dan sonra "İyi" aralığı kısaltmıyor; deste silmeden önce soruluyor.
 
 ## Özellikler
 | Öneri | Alan | Efor |

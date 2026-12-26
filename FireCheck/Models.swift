@@ -289,6 +289,16 @@ struct Recording: Codable, Identifiable, Hashable {
     var ext: String?
     var transcript: [TranscriptLine]?
     var file: String { "\(id.uuidString).\(ext ?? "m4a")" }
+
+    /// Süren ya da yarıda kalmış kendi kaydımız; içe aktarılan .aac'nin başlangıcı uzak geçmiştedir
+    static let rawExt = "aac"
+    var isRaw: Bool { ext == Self.rawExt && start != .distantPast }
+
+    /// Yarıda kesilen döküm, var olan dökümün yerine geçmez
+    mutating func adopt(_ lines: [TranscriptLine], complete: Bool) {
+        guard !lines.isEmpty, complete || transcript == nil else { return }
+        transcript = lines
+    }
 }
 
 struct Note: Codable, Identifiable, Hashable {

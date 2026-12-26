@@ -254,7 +254,7 @@ final class EditorModel: ObservableObject {
     /// Yandaki salt okunur kopyada asıl notun değişikliklerini izler
     private var mirrorLink: AnyCancellable?
     /// Kopyada seçilen araç kaydedilmez, yoksa sonraki notlar da o araçla açılır
-    private var isMirror = false
+    private(set) var isMirror = false
     var drawing = PKDrawing()
     private(set) var cachedRects: [CGRect] = []
     private var pageIndexMap: [UUID: Int] = [:]
@@ -264,6 +264,7 @@ final class EditorModel: ObservableObject {
     private var dirtyPages: Set<UUID> = []
     private var removedPages: Set<UUID> = []
     private var forceMigrateAll = false
+    private var packing: Set<UUID> = []
     private var usesPageStorage = true
     /// Mürekkep, metin, şekil, bant ve sayfaların tek geri alma geçmişi
     private struct Snapshot { var note: Note; var drawing: PKDrawing? }
@@ -295,12 +296,20 @@ final class EditorModel: ObservableObject {
             readOnly = true
             alert = error.localizedDescription
         }
-        audio.onFinish = { [weak self] rec in
+        audio.onStart = { [weak self] rec in
             self?.note.recordings.append(rec)
             self?.changed()
             self?.saveNow()
         }
+        audio.onFinish = { [weak self] rec in
+            guard let self else { return }
+            if let i = self.note.recordings.firstIndex(where: { $0.id == rec.id }) { self.note.recordings[i].duration = rec.duration } else { self.note.recordings.append(rec) }
+            self.changed()
+            self.saveNow()
+            self.packRecordings()
+        }
         audio.onTick = { [weak self] in self?.controller?.updateReplay() }
+        packRecordings()
     }
 
     /// Aynı notun yanda duran salt okunur görünümü. Diske yazmaz; `main` değiştikçe yenilenir.
@@ -461,17 +470,11 @@ final class EditorModel: ObservableObject {
             if pageStrokeIndices.count != note.pages.count { rebuildStrokeIndex() }
             // Silinip geri alınan sayfa yeniden notta; dosyası silinmemeli
             let gone = removedPages.subtracting(note.pages.map(\.id))
-            // Yazılamazsa (disk dolu gibi) sonraki kayıtta bütün sayfalar yeniden denenir
-            let retry: @MainActor () -> Void = { [weak self] in
-                self?.forceMigrateAll = true
-                self?.inkDirty = true
-                self?.noteDirty = true
-            }
             if forceMigrateAll || !usesPageStorage {
                 // Boş sayfalar da verilir ki eski dosyaları kalmasın; yoksa silinen yazı yeniden açılışta geri gelir
                 var all: [UUID: PKDrawing] = [:]
                 for i in note.pages.indices { all[note.pages[i].id] = pageDrawing(at: i, local: true) }
-                store.savePages(note, dirty: [:], removed: gone, migrateAll: all, failed: retry)
+                store.savePages(note, dirty: [:], removed: gone, migrateAll: all)
                 usesPageStorage = true
                 forceMigrateAll = false
             } else if !dirtyPages.isEmpty || !gone.isEmpty {
@@ -479,7 +482,7 @@ final class EditorModel: ObservableObject {
                 for id in dirtyPages {
                     if let i = pageIndexMap[id] { dirty[id] = pageDrawing(at: i, local: true) }
                 }
-                store.savePages(note, dirty: dirty, removed: gone, failed: retry)
+                store.savePages(note, dirty: dirty, removed: gone)
             } else {
                 store.save(note, drawing: nil)
             }
@@ -1111,8 +1114,47 @@ final class EditorModel: ObservableObject {
         }
     }
 
-    func play(_ r: Recording) {
+    /// Bitmiş kayıtlar (süren kayıt listede görünmez)
+    var recordings: [Recording] { note.recordings.filter { $0.id != audio.recording?.id } }
+
+    /// Ham kayıtları m4a'ya çevirir. Not açılırken de çalışır: uygulama kapandığı için yarıda kalan kayıt böyle kurtulur.
+    func packRecordings() {
+        guard !readOnly else { return }
+        let fm = FileManager.default
+        for r in note.recordings where r.id != audio.recording?.id && !packing.contains(r.id) {
+            let raw = dir.appendingPathComponent("\(r.id.uuidString).\(Recording.rawExt)"), m4a = dir.appendingPathComponent("\(r.id.uuidString).m4a")
+            guard r.isRaw else {
+                // Önceki çevirmeden kalan ham dosya
+                if r.ext == nil, fm.fileExists(atPath: raw.path), fm.fileExists(atPath: m4a.path) { try? fm.removeItem(at: raw) }
+                continue
+            }
+            packing.insert(r.id)
+            Task { [weak self] in
+                let res = await AudioEngine.pack(raw, to: m4a)
+                guard let self else { return }
+                self.packing.remove(r.id)
+                guard self.note.recordings.contains(where: { $0.id == r.id }) else { try? fm.removeItem(at: m4a); return }
+                if res.duration == 0 {
+                    // Ses yazılmadan kapanmış; içinde bir şey olan dosya ise silinmez
+                    let size = (try? fm.attributesOfItem(atPath: raw.path)[.size] as? Int) ?? 0
+                    if r.duration == 0, size == 0 { self.note.recordings.removeAll { $0.id == r.id }; self.changed() }
+                    return
+                }
+                self.editRecording(r.id) {
+                    if $0.duration == 0 { $0.duration = res.duration }
+                    if res.packed { $0.ext = nil }
+                }
+                self.saveNow()
+                // Ham dosya ancak not yeni adıyla diske yazıldıysa silinir
+                if res.packed, let saved = self.store.savedNote(self.note.id)?.recordings.first(where: { $0.id == r.id }), saved.ext == nil { try? fm.removeItem(at: raw) }
+            }
+        }
+    }
+
+    func play(_ old: Recording) {
         guard audio.recording == nil else { return }
+        // Dosya adı arada değişmiş olabilir
+        let r = note.recordings.first { $0.id == old.id } ?? old
         do { try audio.play(r, in: dir) } catch { alert = "Ses açılamadı: \(error.localizedDescription)" }
         setReplay(true)
         controller?.updateReplay()
@@ -1152,7 +1194,7 @@ final class EditorModel: ObservableObject {
 
     func deleteRecording(_ r: Recording) {
         if audio.playing?.id == r.id { closePlayer() }
-        try? FileManager.default.removeItem(at: dir.appendingPathComponent(r.file))
+        for e in [r.ext ?? "m4a", Recording.rawExt] { try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(r.id.uuidString).\(e)")) }
         endStep()
         note.recordings.removeAll { $0.id == r.id }
         changed()

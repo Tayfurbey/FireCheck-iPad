@@ -8,6 +8,8 @@ final class AudioEngine: NSObject, ObservableObject, AVAudioRecorderDelegate, AV
     @Published private(set) var isPlaying = false
     @Published private(set) var time: Double = 0
     @Published var rate: Float = 1 { didSet { if isPlaying { player?.rate = rate } } }
+    /// Kayıt dosyası açılır açılmaz: not, kayıt sürerken de onu bilir
+    var onStart: ((Recording) -> Void)?
     var onFinish: ((Recording) -> Void)?
     var onTick: (() -> Void)?
 
@@ -40,7 +42,9 @@ final class AudioEngine: NSObject, ObservableObject, AVAudioRecorderDelegate, AV
         let s = AVAudioSession.sharedInstance()
         try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
         try s.setActive(true)
-        var rec = Recording(name: name, start: Date(), duration: 0)
+        // m4a'nın dizini en sona yazılır; uygulama kapanırsa dosya açılmaz. ADTS (.aac) her an okunabilir,
+        // kayıt bitince m4a'ya çevrilir.
+        var rec = Recording(name: name, start: Date(), duration: 0, ext: Recording.rawExt)
         let r = try AVAudioRecorder(url: dir.appendingPathComponent(rec.file), settings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1,
             AVEncoderBitRateKey: 64000])
@@ -53,11 +57,13 @@ final class AudioEngine: NSObject, ObservableObject, AVAudioRecorderDelegate, AV
         recording = rec
         time = 0
         startTimer()
+        onStart?(rec)
     }
 
     func stopRecording() {
         guard let r = recorder, var rec = recording else { return }
-        rec.duration = r.currentTime
+        // Disk dolunca kaydedici kendisi durur ve süresi sıfırlanır
+        rec.duration = max(r.currentTime, time)
         recorder = nil
         recording = nil
         stopTimer()
@@ -130,8 +136,38 @@ final class AudioEngine: NSObject, ObservableObject, AVAudioRecorderDelegate, AV
         }
     }
 
+    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        let id = ObjectIdentifier(recorder)
+        Task { @MainActor in if let r = self.recorder, ObjectIdentifier(r) == id { self.stopRecording() } }
+    }
+
     nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
         Task { @MainActor in self.stopRecording() }
+    }
+}
+
+extension AudioEngine {
+    /// Ham kaydı m4a'ya çevirir. Süre 0 ise dosyada ses yok; `packed` false ise ham dosya kullanılmaya devam eder.
+    nonisolated static func pack(_ src: URL, to dst: URL) async -> (duration: Double, packed: Bool) {
+        let asset = AVURLAsset(url: src, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        guard let t = try? await asset.load(.duration), t.seconds.isFinite, t.seconds > 0 else { return (0, false) }
+        let total = t.seconds, tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        for preset in [AVAssetExportPresetPassthrough, AVAssetExportPresetAppleM4A] {
+            try? FileManager.default.removeItem(at: tmp)
+            guard let e = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
+            e.outputURL = tmp
+            e.outputFileType = .m4a
+            await e.export()
+            // Eksik çevrilmiş ses asıl kaydın yerine geçmesin
+            guard e.status == .completed, let p = try? AVAudioPlayer(contentsOf: tmp), abs(p.duration - total) < 1 else { continue }
+            do {
+                try? FileManager.default.removeItem(at: dst)
+                try FileManager.default.moveItem(at: tmp, to: dst)
+                return (total, true)
+            } catch { return (total, false) }
+        }
+        return (total, false)
     }
 }
 

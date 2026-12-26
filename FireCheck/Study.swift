@@ -23,7 +23,7 @@ struct StudyCard: Codable, Identifiable, Hashable {
         switch g {
         case .again: c.reps = 0; c.interval = 0; c.ease = max(1.3, ease - 0.2)
         case .hard: c.interval = max(1, interval * 1.2); c.ease = max(1.3, ease - 0.15); c.reps += 1
-        case .good: c.interval = reps == 0 ? 1 : reps == 1 ? 3 : interval * ease; c.reps += 1
+        case .good: c.interval = reps == 0 ? 1 : reps == 1 ? max(3, interval * ease) : interval * ease; c.reps += 1
         case .easy: c.interval = reps == 0 ? 4 : max(1, interval) * ease * 1.3; c.ease = min(3, ease + 0.15); c.reps += 1
         }
         c.due = now.addingTimeInterval(g == .again ? 60 : c.interval * 86400)
@@ -75,6 +75,7 @@ struct DecksView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var naming = false
     @State private var name = ""
+    @State private var remove: Deck?
 
     var body: some View {
         NavigationStack {
@@ -88,8 +89,8 @@ struct DecksView: View {
                             Text("\(d.cards.count)").foregroundStyle(.secondary)
                         }
                     }
+                    .swipeActions { Button("Sil") { remove = d }.tint(.red) }
                 }
-                .onDelete { store.decks.remove(atOffsets: $0) }
             }
             .overlay { if store.decks.isEmpty { Text("Henüz deste yok.\nBir notun ⋯ menüsünden “Kart hazırla”yı dene ya da + ile boş deste aç.").multilineTextAlignment(.center).foregroundStyle(.secondary) } }
             .navigationTitle("Çalışma kartları").navigationBarTitleDisplayMode(.inline)
@@ -97,6 +98,10 @@ struct DecksView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Kapat") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) { Button { name = ""; naming = true } label: { Image(systemName: "plus") }.accessibilityLabel("Yeni deste").accessibilityIdentifier("newDeck") }
             }
+            .alert("“\(remove?.name ?? "")” silinsin mi?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } })) {
+                Button("Sil", role: .destructive) { [remove] in store.decks.removeAll { $0.id == remove?.id } }
+                Button("Vazgeç", role: .cancel) {}
+            } message: { Text("\(remove?.cards.count ?? 0) kart ve tekrar geçmişi kalıcı olarak silinir.") }
             .alert("Yeni deste", isPresented: $naming) {
                 TextField("Ad", text: $name)
                 Button("Oluştur") { if !name.isEmpty { store.decks.append(Deck(name: name)) } }

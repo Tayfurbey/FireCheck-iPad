@@ -577,6 +577,11 @@ private struct EditorAlerts: ViewModifier {
                 Button("Vazgeç", role: .cancel) { if old?.comment?.isEmpty == true, let id { model.deleteItem(id) } }
             }
             .onChange(of: model.editingComment) { id in if let id { comment = model.item(id)?.comment ?? "" } }
+            // Kaydetme sorunu not açıkken de görünmeli
+            .onReceive(model.store.$error) { e in
+                guard let e, !model.isMirror else { return }
+                DispatchQueue.main.async { model.alert = e; model.store.error = nil }
+            }
             .alert("Fire Check", isPresented: Binding(get: { model.alert != nil }, set: { if !$0 { model.alert = nil } })) {
                 Button("Tamam", role: .cancel) {}
             } message: { Text(model.alert ?? "") }

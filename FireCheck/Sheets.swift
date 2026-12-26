@@ -360,7 +360,7 @@ struct RecordingsSheet: View {
     var body: some View {
         SheetShell(title: "Ses kayıtları") {
             List {
-                ForEach(model.note.recordings) { r in
+                ForEach(model.recordings) { r in
                     Section {
                         HStack {
                             Button { model.play(r); dismiss() } label: { Label("\(r.name) · \(clock(r.duration))", systemImage: "play.circle") }
@@ -412,7 +412,7 @@ struct RecordingsSheet: View {
     private func text(_ t: [TranscriptLine]) -> String { t.map { "[\(clock($0.time))] \($0.text)" }.joined(separator: "\n") }
     private func go(_ r: Recording) {
         Task {
-            do { let l = try await tr.run(r, url: model.dir.appendingPathComponent(r.file)); if !l.isEmpty { model.editRecording(r.id) { $0.transcript = l } } } catch { self.error = error.localizedDescription }
+            do { let t = try await tr.run(r, url: model.dir.appendingPathComponent(r.file)); model.editRecording(r.id) { $0.adopt(t.lines, complete: t.complete) } } catch { self.error = error.localizedDescription }
         }
     }
 }

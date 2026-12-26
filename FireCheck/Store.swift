@@ -32,6 +32,17 @@ final class Store: ObservableObject {
     let root: URL
     /// Tüm disk yazmaları sırayla buradan geçer
     private let io = DispatchQueue(label: "firecheck.io", qos: .userInitiated)
+    /// Diske yazıldığı doğrulanmamış değişiklikler. Yazma başarısız olursa burada kalır ve yeniden denenir;
+    /// not kapatılıp açılırsa çizim buradan tamamlanır.
+    private struct Unsaved {
+        var pages: [UUID: (ink: PKDrawing, at: Int)] = [:]
+        var migrate = false
+        var failed = false
+        var last = 0
+    }
+    private var unsaved: [UUID: Unsaved] = [:]
+    private var writes = 0
+    private var retry: Task<Void, Never>?
     private let indexer = DispatchQueue(label: "firecheck.index", qos: .utility)
 
     init(root: URL? = nil) {
@@ -72,6 +83,11 @@ final class Store: ObservableObject {
                 search[n.id] = try? dec.decode([UUID: PageText].self, from: s)
             }
         }
+        // Diske yazılamamış not eski hâliyle değiştirilmez
+        for id in unsaved.keys {
+            guard let n = note(id) else { continue }
+            if let i = found.firstIndex(where: { $0.id == id }) { found[i] = n } else { found.append(n) }
+        }
         notes = found
         damaged = bad
         loaded = true
@@ -79,6 +95,10 @@ final class Store: ObservableObject {
 
     func loadInk(_ id: UUID) throws -> PKDrawing {
         io.sync {}
+        if unsaved[id] != nil, let n = note(id) {
+            let ink = try loadPageInks(n).pages
+            return InkPages.join(n.pages.map { ink[$0.id] ?? PKDrawing() }, rects: n.pageRects)
+        }
         let legacy = dir(id).appendingPathComponent("ink.drawing")
         if FileManager.default.fileExists(atPath: legacy.path) {
             guard let data = try? Data(contentsOf: legacy), let d = try? PKDrawing(data: data) else { throw FireError.inkUnreadable }
@@ -102,6 +122,13 @@ final class Store: ObservableObject {
 
     /// Sayfa bazlı çizimleri yükler; eski tek `ink.drawing` dosyası varsa bellekte sayfalara böler.
     func loadPageInks(_ note: Note) throws -> (pages: [UUID: PKDrawing], usesPageStorage: Bool) {
+        var r = try readPageInks(note)
+        guard let u = unsaved[note.id] else { return r }
+        for p in note.pages { if let d = u.pages[p.id]?.ink { r.pages[p.id] = d.strokes.isEmpty ? nil : d } }
+        return (r.pages, r.usesPageStorage || u.migrate)
+    }
+
+    private func readPageInks(_ note: Note) throws -> (pages: [UUID: PKDrawing], usesPageStorage: Bool) {
         io.sync {}
         let legacy = dir(note.id).appendingPathComponent("ink.drawing")
         if FileManager.default.fileExists(atPath: legacy.path) {
@@ -130,59 +157,113 @@ final class Store: ObservableObject {
         write { try JSONEncoder().encode(f).write(to: url, options: .atomic) }
     }
 
-    private func write(_ work: @escaping () throws -> Void, failed: (@MainActor () -> Void)? = nil) {
+    private func write(quiet: Bool = false, _ work: @escaping () throws -> Void) {
         io.async { [weak self] in
             do { try work() } catch {
                 let msg = "Kaydedilemedi: \(error.localizedDescription)"
-                Task { @MainActor in self?.error = msg; failed?() }
+                if !quiet { Task { @MainActor in self?.error = msg } }
             }
         }
     }
 
-    /// Notu bellekte günceller ve diske yazar. drawing nil ise mürekkep dosyasına dokunulmaz.
+    /// Notu bellekte günceller ve diske yazar. drawing nil ise mürekkebe dokunulmaz (yazılamamış sayfa varsa o da yazılır).
     func save(_ note: Note, drawing: PKDrawing? = nil, touch: Bool = true) {
-        var n = note
-        if touch { n.modified = Date() }
-        if let i = notes.firstIndex(where: { $0.id == n.id }) { notes[i] = n } else { notes.append(n) }
-        let d = dir(n.id), pagesDir = inkPagesDir(n.id)
+        guard let drawing else { savePages(note, dirty: [:], touch: touch); return }
+        let n = keep(note, touch: touch), d = dir(n.id), pagesDir = inkPagesDir(n.id)
+        unsaved[n.id] = nil
         write {
             try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
             // Önce mürekkep: yarıda kesilirse not hâlâ eski listesiyle açılır
-            if let drawing {
-                try drawing.dataRepresentation().write(to: d.appendingPathComponent("ink.drawing"), options: .atomic)
-                if FileManager.default.fileExists(atPath: pagesDir.path) { try? FileManager.default.removeItem(at: pagesDir) }
-            }
+            try drawing.dataRepresentation().write(to: d.appendingPathComponent("ink.drawing"), options: .atomic)
+            if FileManager.default.fileExists(atPath: pagesDir.path) { try? FileManager.default.removeItem(at: pagesDir) }
             try JSONEncoder().encode(n).write(to: d.appendingPathComponent("note.json"), options: .atomic)
         }
+    }
+
+    private func keep(_ note: Note, touch: Bool) -> Note {
+        var n = note
+        if touch { n.modified = Date() }
+        if let i = notes.firstIndex(where: { $0.id == n.id }) { notes[i] = n } else { notes.append(n) }
+        return n
     }
 
     /// Yalnızca değişen sayfaların mürekkebini `sayfalar/<pageID>.drawing` altında kaydeder.
     /// `migrateAll` verilirse tüm sayfalar yeni düzene taşınır ve eski `ink.drawing` işlem bittikten sonra silinir.
-    func savePages(_ note: Note, dirty: [UUID: PKDrawing], removed: Set<UUID> = [], migrateAll: [UUID: PKDrawing]? = nil, touch: Bool = true, failed: (@MainActor () -> Void)? = nil) {
-        var n = note
-        if touch { n.modified = Date() }
-        if let i = notes.firstIndex(where: { $0.id == n.id }) { notes[i] = n } else { notes.append(n) }
+    func savePages(_ note: Note, dirty: [UUID: PKDrawing], removed: Set<UUID> = [], migrateAll: [UUID: PKDrawing]? = nil, touch: Bool = true) {
+        let n = keep(note, touch: touch)
         let d = dir(n.id), pagesDir = inkPagesDir(n.id), legacy = d.appendingPathComponent("ink.drawing")
-        let batch = migrateAll ?? dirty
-        write({
-            let fm = FileManager.default
-            try fm.createDirectory(at: pagesDir, withIntermediateDirectories: true)
-            for (pageID, pageDrawing) in batch {
-                let file = pagesDir.appendingPathComponent("\(pageID.uuidString).drawing")
-                if pageDrawing.strokes.isEmpty {
-                    if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
-                } else {
-                    try pageDrawing.dataRepresentation().write(to: file, options: .atomic)
+        writes += 1
+        let at = writes, new = migrateAll ?? dirty
+        var u = unsaved[n.id] ?? Unsaved()
+        for (id, ink) in new { u.pages[id] = (ink, at) }
+        for id in removed { u.pages[id] = nil }
+        if migrateAll != nil { u.migrate = true }
+        u.last = at
+        unsaved[n.id] = u
+        // Önceki yazma başarısızsa kalan sayfalar da bu yazmaya katılır
+        let batch = u.failed ? u.pages.mapValues(\.ink) : new, migrate = migrateAll != nil || u.failed && u.migrate
+        io.async { [weak self] in
+            var problem: String?
+            do {
+                let fm = FileManager.default
+                try fm.createDirectory(at: batch.isEmpty && !migrate ? d : pagesDir, withIntermediateDirectories: true)
+                for (pageID, pageDrawing) in batch {
+                    let file = pagesDir.appendingPathComponent("\(pageID.uuidString).drawing")
+                    if pageDrawing.strokes.isEmpty {
+                        if fm.fileExists(atPath: file.path) { try fm.removeItem(at: file) }
+                    } else {
+                        try pageDrawing.dataRepresentation().write(to: file, options: .atomic)
+                    }
                 }
-            }
-            for pageID in removed {
-                let file = pagesDir.appendingPathComponent("\(pageID.uuidString).drawing")
-                if fm.fileExists(atPath: file.path) { try? fm.removeItem(at: file) }
-            }
-            try JSONEncoder().encode(n).write(to: d.appendingPathComponent("note.json"), options: .atomic)
-            // Eski dosya kalırsa açılışta yenilerin yerine o okunur; silinemezse yeniden denenir
-            if migrateAll != nil, fm.fileExists(atPath: legacy.path) { try fm.removeItem(at: legacy) }
-        }, failed: failed)
+                for pageID in removed {
+                    let file = pagesDir.appendingPathComponent("\(pageID.uuidString).drawing")
+                    if fm.fileExists(atPath: file.path) { try? fm.removeItem(at: file) }
+                }
+                try JSONEncoder().encode(n).write(to: d.appendingPathComponent("note.json"), options: .atomic)
+                // Eski dosya kalırsa açılışta yenilerin yerine o okunur; silinemezse yeniden denenir
+                if migrate, fm.fileExists(atPath: legacy.path) { try fm.removeItem(at: legacy) }
+            } catch { problem = error.localizedDescription }
+            let pages = Set(batch.keys), result = problem
+            Task { @MainActor in self?.settle(n.id, at: at, pages: pages, migrated: migrate, problem: result) }
+        }
+    }
+
+    private func settle(_ id: UUID, at: Int, pages: Set<UUID>, migrated: Bool, problem: String?) {
+        guard var u = unsaved[id] else { return }
+        if let problem {
+            if !u.failed { error = "Not kaydedilemedi: \(problem)\nYer açınca kendiliğinden yeniden denenir. O zamana kadar uygulamayı kapatma; son yazdıkların yalnızca bellekte." }
+            u.failed = true
+            unsaved[id] = u
+            scheduleRetry()
+            return
+        }
+        if migrated { u.migrate = false }
+        // Eski tek dosya duruyorsa açılışta o okunur; taşıma bitene kadar hiçbir sayfa unutulmaz
+        if !u.migrate { for p in pages { if let x = u.pages[p], x.at <= at { u.pages[p] = nil } } }
+        unsaved[id] = u.last <= at && u.pages.isEmpty ? nil : u
+    }
+
+    private func scheduleRetry() {
+        guard retry == nil else { return }
+        retry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            self?.retry = nil
+            self?.retryUnsaved()
+        }
+    }
+
+    /// Yazılamamış notları yeniden yazar
+    func retryUnsaved() {
+        for (id, u) in unsaved where u.failed {
+            if let n = note(id) { savePages(n, dirty: [:], touch: false) } else { unsaved[id] = nil }
+        }
+    }
+    var hasUnsaved: Bool { unsaved.values.contains { $0.failed } }
+
+    /// Notun diskteki hâli
+    func savedNote(_ id: UUID) -> Note? {
+        flush()
+        return (try? Data(contentsOf: dir(id).appendingPathComponent("note.json"))).flatMap { try? JSONDecoder().decode(Note.self, from: $0) }
     }
 
     /// Uygulama arka plana geçerken yazmaların bittiğinden emin olur
@@ -233,6 +314,7 @@ final class Store: ObservableObject {
             do {
                 try FileManager.default.removeItem(at: dir(id))
                 notes.removeAll { $0.id == id }
+                unsaved[id] = nil
                 search[id] = nil
             } catch { self.error = "Silinemedi: \(error.localizedDescription)" }
         }
@@ -301,18 +383,22 @@ final class Store: ObservableObject {
     /// Kapanışta notun kopyasını saklar: en çok 10 dakikada bir, son 20 sürüm
     func saveVersion(_ note: Note, drawing: PKDrawing) {
         let base = versionsDir(note.id)
-        write {
+        write(quiet: true) {
             let fm = FileManager.default
             try fm.createDirectory(at: base, withIntermediateDirectories: true)
             var old = try fm.contentsOfDirectory(atPath: base.path).filter { Double($0) != nil }.sorted { Double($0)! < Double($1)! }
+            // Önce yan klasöre yazılır; yer yoksa eski sürüm silinmemiş olur
+            let d = base.appendingPathComponent("yeni")
+            try? fm.removeItem(at: d)
+            defer { try? fm.removeItem(at: d) }
+            try fm.createDirectory(at: d, withIntermediateDirectories: true)
+            try drawing.dataRepresentation().write(to: d.appendingPathComponent("ink.drawing"))
+            try JSONEncoder().encode(note).write(to: d.appendingPathComponent("note.json"))
             if let l = old.last, let t = Double(l), Date().timeIntervalSince1970 - t < 600 {
                 try fm.removeItem(at: base.appendingPathComponent(l))
                 old.removeLast()
             }
-            let d = base.appendingPathComponent(String(Int(Date().timeIntervalSince1970)))
-            try fm.createDirectory(at: d, withIntermediateDirectories: true)
-            try drawing.dataRepresentation().write(to: d.appendingPathComponent("ink.drawing"))
-            try JSONEncoder().encode(note).write(to: d.appendingPathComponent("note.json"))
+            try fm.moveItem(at: d, to: base.appendingPathComponent(String(Int(Date().timeIntervalSince1970))))
             for o in old.dropLast(19) { try? fm.removeItem(at: base.appendingPathComponent(o)) }
         }
     }
@@ -352,7 +438,7 @@ final class Store: ObservableObject {
             if !FileManager.default.fileExists(atPath: to.path) { try FileManager.default.copyItem(at: dir(src.id).appendingPathComponent(f), to: to) }
         }
         if n.hasPDF { n.dropDarkPaper() }
-        save(n, drawing: InkPages.join(parts, rects: n.pageRects))
+        savePages(n, dirty: [:], migrateAll: Dictionary(uniqueKeysWithValues: zip(n.pages.map(\.id), parts)))
         mergeSearch(target) { $0.merge(texts) { $1 } }
     }
 

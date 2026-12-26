@@ -1,3 +1,4 @@
+import AVFoundation
 import PDFKit
 import PencilKit
 import XCTest
@@ -234,6 +235,18 @@ final class FeatureTests: XCTestCase {
         k = k.graded(.good, now: now); XCTAssertEqual(k.interval, 7.5)
         k = k.graded(.again, now: now)
         XCTAssertEqual(k.reps, 0)
+        // “Kolay”dan sonra “İyi” aralığı kısaltmaz; her adımda Zor < İyi < Kolay
+        var e = c[0].graded(.easy, now: now); XCTAssertEqual(e.interval, 4)
+        e = e.graded(.good, now: now); XCTAssertGreaterThan(e.interval, 4)
+        for start in StudyCard.Grade.allCases where start != .again {
+            var x = c[0].graded(start, now: now)
+            for _ in 0..<5 {
+                XCTAssertLessThan(x.graded(.hard, now: now).interval, x.graded(.good, now: now).interval)
+                XCTAssertLessThan(x.graded(.good, now: now).interval, x.graded(.easy, now: now).interval)
+                XCTAssertGreaterThan(x.graded(.good, now: now).interval, x.interval)
+                x = x.graded(.good, now: now)
+            }
+        }
         XCTAssertLessThan(k.due, now.addingTimeInterval(120))
         XCTAssertEqual(ExportSheet.pages("1-3, 5", count: 5), [0, 1, 2, 4])
         XCTAssertNil(ExportSheet.pages("4-9", count: 5))
@@ -794,6 +807,93 @@ final class FeatureTests: XCTestCase {
         let d = Store(root: s.root)
         XCTAssertEqual(d.notes[0].pages.count, 1)
         XCTAssertEqual(try d.loadInk(m.note.id).strokes.count, 1)
+    }
+
+    // MARK: 2.7
+
+    func testPartialTranscriptKeepsOld() {
+        let a = [TranscriptLine(time: 0, text: "tam")], b = [TranscriptLine(time: 0, text: "yarım")]
+        var r = Recording(name: "x", start: Date(), duration: 1)
+        r.adopt(b, complete: false); XCTAssertEqual(r.transcript, b, "ilk döküm yarım da olsa kalır")
+        r.adopt(a, complete: true); XCTAssertEqual(r.transcript, a)
+        r.adopt(b, complete: false); XCTAssertEqual(r.transcript, a)
+        r.adopt([], complete: true); XCTAssertEqual(r.transcript, a)
+    }
+
+    /// Yazma başarısızken kapatılan not yeniden açılınca tamdır; engel kalkınca diske de yazılır
+    func testFailedSaveSurvivesClose() async throws {
+        for legacy in [false, true] {
+            let m0 = model(), s = m0.store, id = m0.note.id, pages = s.inkPagesDir(id)
+            if legacy { s.save(m0.note, drawing: PKDrawing(strokes: [line(100, 100, 200, 100)])) }
+            s.flush()
+            let m = EditorModel(note: s.note(id)!, startPage: nil, store: s)
+            // `sayfalar` yerine bir dosya: her mürekkep yazması başarısız olur
+            try? FileManager.default.removeItem(at: pages)
+            try Data([1]).write(to: pages)
+            m.checkpoint(ink: true)
+            m.drawing = PKDrawing(strokes: m.drawing.strokes + [line(100, 300, 200, 300)])
+            m.rebuildStrokeIndex(markAllDirty: true)
+            m.changed(ink: true)
+            m.note.title = "yeni ad"
+            m.close()
+            s.flush()
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let want = legacy ? 2 : 1
+            XCTAssertTrue(s.hasUnsaved)
+            XCTAssertNotNil(s.error)
+            s.error = nil
+            // Bellekteki hâl korunur
+            s.reload()
+            XCTAssertEqual(s.note(id)?.title, "yeni ad")
+            XCTAssertEqual(try s.loadInk(id).strokes.count, want)
+            XCTAssertEqual(EditorModel(note: s.note(id)!, startPage: nil, store: s).drawing.strokes.count, want)
+            // Engel sürerken yeniden denemek sessizdir
+            s.retryUnsaved(); s.flush()
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertTrue(s.hasUnsaved)
+            XCTAssertNil(s.error)
+            // Yer açıldı
+            try FileManager.default.removeItem(at: pages)
+            s.retryUnsaved(); s.flush()
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertFalse(s.hasUnsaved)
+            let t = Store(root: s.root)
+            XCTAssertEqual(t.note(id)?.title, "yeni ad")
+            XCTAssertEqual(try t.loadInk(id).strokes.count, want)
+        }
+    }
+
+    /// Uygulama kayıt sırasında kapanmış: ham dosyanın sonu eksik, notta süre 0
+    func testInterruptedRecordingRecovered() async throws {
+        let m0 = model(), s = m0.store, id = m0.note.id
+        var r = Recording(name: "Kayıt 1", start: Date(), duration: 0, ext: Recording.rawExt)
+        let raw = m0.dir.appendingPathComponent(r.file)
+        try autoreleasepool {
+            let f = try AVAudioFile(forWriting: raw, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64000])
+            let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 44100)!
+            b.frameLength = 44100
+            for i in 0..<44100 { b.floatChannelData![0][i] = sin(Float(i) * 0.06) * 0.4 }
+            for _ in 0..<10 { try f.write(from: b) }
+        }
+        let whole = try Data(contentsOf: raw)
+        XCTAssertEqual(whole.first, 0xFF, "ADTS değil")
+        try whole.prefix(whole.count * 6 / 10 + 7).write(to: raw)
+        var empty = r
+        empty.id = UUID()
+        try Data().write(to: m0.dir.appendingPathComponent(empty.file))
+        var n = m0.note
+        n.recordings = [r, empty]
+        s.save(n); s.flush()
+
+        let m = EditorModel(note: s.note(id)!, startPage: nil, store: s)
+        for _ in 0..<50 where m.note.recordings.count != 1 || m.note.recordings[0].ext != nil { try await Task.sleep(nanoseconds: 200_000_000) }
+        XCTAssertEqual(m.note.recordings.count, 1, "içi boş kayıt listede kalmaz")
+        r = try XCTUnwrap(m.note.recordings.first)
+        XCTAssertNil(r.ext)
+        XCTAssertEqual(r.duration, 6, accuracy: 0.6)
+        XCTAssertEqual(try AVAudioPlayer(contentsOf: m.dir.appendingPathComponent(r.file)).duration, r.duration, accuracy: 0.3)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: raw.path))
+        XCTAssertNil(Store(root: s.root).note(id)?.recordings.first?.ext)
     }
 
     // MARK: 2.6

@@ -131,6 +131,31 @@ final class FlowTests: XCTestCase {
         shot("audio-4-tapped-ink")
     }
 
+    /// Kayıt sürerken uygulama kapanırsa kayıt not yeniden açılınca listede olmalı
+    func testAudioKilled() {
+        launch()
+        newNote()
+        app.buttons["record"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+        for name in ["Allow", "OK", "İzin Ver", "Tamam"] where allow[name].waitForExistence(timeout: 2) { allow[name].tap(); break }
+        sleep(8)
+        app.terminate()
+        launch("-keep")
+        XCTAssertTrue(app.buttons["note"].firstMatch.waitForExistence(timeout: 20))
+        app.buttons["note"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["play"].waitForExistence(timeout: 10))
+        sleep(2)
+        app.buttons["play"].tap()
+        sleep(3)
+        shot("audio-5-recovered")
+        app.buttons["playerMenu"].tap()
+        sleep(1)
+        shot("audio-6-list")
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Kayıt 1 ·'")).firstMatch
+        XCTAssertTrue(row.exists)
+        XCTAssertFalse(row.label.hasSuffix("0:00"), row.label)
+    }
+
     func testFiles() {
         launch("-samplepdf")
         XCTAssertTrue(app.buttons["note"].firstMatch.waitForExistence(timeout: 20))
