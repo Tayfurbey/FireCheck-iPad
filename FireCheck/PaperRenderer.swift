@@ -22,7 +22,8 @@ enum PDFCache {
         return l
     }
 
-    static func withPage(_ url: URL, _ index: Int, _ body: (PDFPage) -> Void) {
+    /// `turn` kadar çeyrek döndürülmüş sayfayı verir; aynı PDF sayfası başka yerde özgün yönüyle kullanılabilir
+    static func withPage(_ url: URL, _ index: Int, turn: Int? = nil, _ body: (PDFPage) -> Void) {
         let key = url as NSURL
         let docLock = lock(for: key)
         docLock.lock()
@@ -32,7 +33,25 @@ enum PDFCache {
             cache.setObject(d, forKey: key)
             doc = d
         }
-        if let p = doc?.page(at: index) { body(p) }
+        guard let p = doc?.page(at: index) else { return }
+        guard let turn, turn % 4 != 0 else { body(p); return }
+        let own = p.rotation
+        p.rotation = (own + turn * 90) % 360
+        defer { p.rotation = own }
+        body(p)
+    }
+}
+
+extension PDFPage {
+    /// Ekrandaki PDF noktası (sol üst 0,0; genişliği `width`) → PDF'in kendi koordinatı, sayfa dönük olsa da
+    func ownPoint(_ p: CGPoint, width: CGFloat) -> CGPoint {
+        let box = bounds(for: .cropBox), k = PaperRenderer.pdfSize(self).width / max(1, width), u = p.x * k, v = p.y * k
+        switch ((rotation % 360) + 360) % 360 {
+        case 90: return CGPoint(x: box.minX + v, y: box.minY + u)
+        case 180: return CGPoint(x: box.maxX - u, y: box.minY + v)
+        case 270: return CGPoint(x: box.maxX - v, y: box.maxY - u)
+        default: return CGPoint(x: box.minX + u, y: box.maxY - v)
+        }
     }
 }
 
@@ -65,7 +84,7 @@ struct PaperRenderer {
             case .original:
                 ctx.setFillColor(UIColor.white.cgColor)
                 ctx.fill(r)
-                PDFCache.withPage(url, ref.index) { p in
+                PDFCache.withPage(url, ref.index, turn: page.turn) { p in
                     let s = pdfSize(p), k = page.pdfW / max(1, s.width)
                     ctx.saveGState()
                     ctx.clip(to: r)
@@ -81,7 +100,7 @@ struct PaperRenderer {
             case .sepia:
                 ctx.setFillColor(UIColor.white.cgColor)
                 ctx.fill(r)
-                PDFCache.withPage(url, ref.index) { p in
+                PDFCache.withPage(url, ref.index, turn: page.turn) { p in
                     let s = pdfSize(p), k = page.pdfW / max(1, s.width)
                     ctx.saveGState()
                     ctx.clip(to: r)
@@ -112,7 +131,7 @@ struct PaperRenderer {
                     fmt.scale = scale
                     fmt.opaque = true
                     var rendered: UIImage?
-                    PDFCache.withPage(url, ref.index) { p in
+                    PDFCache.withPage(url, ref.index, turn: page.turn) { p in
                         let s = pdfSize(p), k = page.pdfW / max(1, s.width)
                         rendered = UIGraphicsImageRenderer(size: clip.size, format: fmt).image { c in
                             let off = c.cgContext

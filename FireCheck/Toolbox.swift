@@ -55,7 +55,7 @@ struct Toolbox<Insert: View>: View {
             guard let v = Double(n.replacingOccurrences(of: ",", with: ".")), v > 0, let p = i.shape?.points, p.count == 2 else { model.alert = "Sayı ve birim yaz, örneğin: 12 cm"; return }
             let d = hypot((p[1].x - p[0].x) * i.width, (p[1].y - p[0].y) * i.height)
             model.checkpoint()
-            model.note.scale = MeasureScale(perUnit: v / max(d, 1) / (1 + (model.note.pages.first { $0.id == i.pageID }?.margin ?? 0)), unit: unit.isEmpty ? "cm" : unit)
+            model.note.scale = MeasureScale(perUnit: v / max(d, 1) / (model.note.pages.first { $0.id == i.pageID }?.unitFactor ?? 1), unit: unit.isEmpty ? "cm" : unit)
             model.controller?.items.sync()
             model.changed()
         }

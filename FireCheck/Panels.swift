@@ -79,6 +79,7 @@ struct ContentPanel: View {
                             Menu {
                                 Button { model.toggleBookmark(i) } label: { Label(page.bookmarked == true ? "Yer imini kaldır" : "Yer imi koy", systemImage: "bookmark") }
                                 Button { model.duplicatePages([page.id]) } label: { Label("Çoğalt", systemImage: "plus.square.on.square") }
+                                if !page.isBoard { Button { model.turnPages([page.id]) } label: { Label("Sağa döndür", systemImage: "rotate.right") } }
                                 Button { share([page.id]) } label: { Label("Paylaş", systemImage: "square.and.arrow.up") }
                                 if model.note.pages.count > 1 {
                                     Button(role: .destructive) { confirm = [page.id] } label: { Label("Sil", systemImage: "trash") }
@@ -104,6 +105,7 @@ struct ContentPanel: View {
             HStack(spacing: 0) {
                 bulk("checklist", "Hepsi") { chosen = chosen.count == shown.count ? [] : Set(shown.map(\.1.id)) }
                 bulk("plus.square.on.square", "Çoğalt") { model.duplicatePages(chosen); chosen = [] }.disabled(chosen.isEmpty || model.readOnly)
+                if !model.note.isBoard { bulk("rotate.right", "Sağa döndür") { model.turnPages(chosen) }.disabled(chosen.isEmpty || model.readOnly) }
                 bulk("arrow.right.doc.on.clipboard", "Nota kopyala") { picking = true }.disabled(chosen.isEmpty)
                 bulk("square.and.arrow.up", "Paylaş") { share(chosen) }.disabled(chosen.isEmpty)
                 bulk("trash", "Sil") { confirm = chosen }.disabled(chosen.isEmpty || model.readOnly)

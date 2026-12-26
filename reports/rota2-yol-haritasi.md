@@ -70,8 +70,8 @@ Mevcut [not-uygulamasi-arastirmasi.md](not-uygulamasi-arastirmasi.md) ve v2.1 s�
 - **A7:** PDF'te uzun basarak veya kement/metin seçiminden çevrimdışı sistem sözlüğü (`UIReferenceLibraryViewController`), iOS 17.4+ Apple `Translation`, kopyalama ve yapışkan not ekleme (`LookupSheet`).
 
 ### Faz 2 — v2.3
-- **S2:** Aynı PDF'in iki farklı sayfasını yan yana açma + sekmeli üst çubuk.
-- **S3:** İki sayfa yan yana (kitap görünümü) + tek sayfa 90° döndürme.
+- **S2:** Aynı PDF'in iki farklı sayfasını yan yana açma + sekmeli üst çubuk — **v2.4'te yapıldı**, yan sayfa salt okunur.
+- **S3:** Tek sayfa 90° döndürme — **v2.5'te yapıldı**. İki sayfa yan yana (kitap görünümü) henüz yok.
 - **A2:** PDF'ten alıntı ve kaynağa zıplama — **v2.3'te yapıldı**. Kaynak sayfadan alıntılara geri gitme henüz yok.
 
 ### Faz 3 — v2.4

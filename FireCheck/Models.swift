@@ -145,6 +145,13 @@ struct Page: Codable, Identifiable, Hashable {
     /// PDF'in sağına açılan yazı alanı (PDF genişliğine oran). Sayfa genişliği değişmez, PDF daralır.
     var margin: Double?
     var pdfW: CGFloat { w / CGFloat(1 + (margin ?? 0)) }
+    /// Sayfanın saat yönünde kaç çeyrek döndürüldüğü (nil = hiç). PDF dosyası değişmez, çizilirken döndürülür.
+    var turn: Int?
+    /// Sayfa genişliği hep aynı kaldığından kenar açmak ve döndürmek ölçeği değiştirir: bir birim, özgün sayfada kaç birimdi?
+    var unitFactor: Double {
+        let m = 1 + (margin ?? 0)
+        return (turn ?? 0) % 2 == 0 ? m : m / max(0.01, aspect * m)
+    }
 }
 
 enum ShapeKind: String, Codable, CaseIterable, Identifiable {
@@ -354,11 +361,11 @@ extension UIColor {
 }
 
 extension Note {
-    /// Sayfadaki ölçü çizgilerinin ölçeği: kenarına yazı alanı açılan PDF küçüldüğü için birimi büyür
+    /// Sayfadaki ölçü çizgilerinin ölçeği: kenar açılınca ya da sayfa dönünce içerik küçülüp büyür
     func scale(on page: UUID) -> MeasureScale? {
-        guard let m = pages.first(where: { $0.id == page })?.margin else { return scale }
+        guard let m = pages.first(where: { $0.id == page })?.unitFactor, m != 1 else { return scale }
         var s = scale ?? .paper
-        s.perUnit *= 1 + m
+        s.perUnit *= m
         return s
     }
 }

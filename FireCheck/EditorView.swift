@@ -437,6 +437,9 @@ struct EditorView: View {
             Menu {
                 Button { model.controller?.fitWidth() } label: { Label("Genişliğe sığdır", systemImage: "arrow.left.and.right") }
                 Toggle("Sayfa sayfa kaydır", isOn: Binding(get: { model.note.snapPages == true }, set: { model.note.snapPages = $0 ? true : nil; model.changed() }))
+                if !model.note.isBoard, model.note.pages.indices.contains(model.currentPage) {
+                    Button { model.turnPages([model.note.pages[model.currentPage].id]) } label: { Label("Bu sayfayı sağa döndür", systemImage: "rotate.right") }
+                }
                 Button { model.focus = true } label: { Label("Odak modu", systemImage: "arrow.up.left.and.arrow.down.right") }
             } label: { Label("Görünüm", systemImage: "eye") }
             Menu {
@@ -611,7 +614,7 @@ struct PageThumb: View {
 
     private var key: String {
         let itemCount = model.note.items.filter { $0.pageID == page.id }.count
-        return "\(page.id)-\(page.margin ?? 0)-\(model.pageInkVersion[page.id, default: 0])-\(itemCount)-\(model.note.effectivePDFTheme.rawValue)-\(model.note.paperColor.rawValue)"
+        return "\(page.id)-\(page.margin ?? 0)-\(page.turn ?? 0)-\(model.pageInkVersion[page.id, default: 0])-\(itemCount)-\(model.note.effectivePDFTheme.rawValue)-\(model.note.paperColor.rawValue)"
     }
 
     var body: some View {

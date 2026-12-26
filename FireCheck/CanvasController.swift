@@ -608,10 +608,8 @@ enum PDFLink {
     static func find(_ note: Note, page i: Int, at p: CGPoint, dir: URL) -> String? {
         guard let ref = note.pages[i].pdf else { return nil }
         var out: String?
-        PDFCache.withPage(dir.appendingPathComponent(ref.file), ref.index) { page in
-            let box = page.bounds(for: .cropBox), k = box.width / note.pages[i].pdfW
-            guard page.rotation % 360 == 0 else { return }
-            let q = CGPoint(x: box.minX + p.x * k, y: box.maxY - p.y * k)
+        PDFCache.withPage(dir.appendingPathComponent(ref.file), ref.index, turn: note.pages[i].turn) { page in
+            let q = page.ownPoint(p, width: note.pages[i].pdfW)
             guard let a = page.annotations.last(where: { $0.type == "Link" && $0.bounds.contains(q) }) else { return }
             if let u = a.url ?? (a.action as? PDFActionURL)?.url { out = u.absoluteString; return }
             guard let to = (a.destination ?? (a.action as? PDFActionGoTo)?.destination)?.page, let n = page.document?.index(for: to),

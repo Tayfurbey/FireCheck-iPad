@@ -401,7 +401,7 @@ enum TextHighlight {
     static func lines(_ page: Page, dir: URL, from a: CGPoint, to b: CGPoint) -> [CGRect] {
         guard let ref = page.pdf else { return [] }
         var out: [CGRect] = []
-        PDFCache.withPage(dir.appendingPathComponent(ref.file), ref.index) { p in
+        PDFCache.withPage(dir.appendingPathComponent(ref.file), ref.index, turn: page.turn) { p in
             let box = p.bounds(for: .cropBox), k = box.width / page.pdfW
             guard p.rotation % 360 == 0, box.width > 0 else { return }
             func pdf(_ q: CGPoint) -> CGPoint { CGPoint(x: box.minX + q.x * k, y: box.maxY - q.y * k) }
@@ -429,19 +429,8 @@ enum PDFTextLookup {
         let page = note.pages[i]
         guard p.x >= 0, p.x <= page.pdfW, p.y >= 0, p.y <= page.height else { return nil }
         var out: Hit?
-        PDFCache.withPage(dir.appendingPathComponent(ref.file), ref.index) { pdfPage in
-            let box = pdfPage.bounds(for: .cropBox), s = PaperRenderer.pdfSize(pdfPage)
-            guard s.width > 0, page.pdfW > 0 else { return }
-            let k = s.width / page.pdfW
-            let u = p.x * k, v = p.y * k
-            let rot = ((pdfPage.rotation % 360) + 360) % 360
-            let q: CGPoint
-            switch rot {
-            case 90: q = CGPoint(x: box.minX + v, y: box.minY + u)
-            case 180: q = CGPoint(x: box.maxX - u, y: box.minY + v)
-            case 270: q = CGPoint(x: box.maxX - v, y: box.maxY - u)
-            default: q = CGPoint(x: box.minX + u, y: box.maxY - v)
-            }
+        PDFCache.withPage(dir.appendingPathComponent(ref.file), ref.index, turn: page.turn) { pdfPage in
+            let q = pdfPage.ownPoint(p, width: page.pdfW)
             guard let sel = pdfPage.selectionForWord(at: q),
                   sel.bounds(for: pdfPage).insetBy(dx: -18, dy: -18).contains(q) else { return }
             let rawWord = sel.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

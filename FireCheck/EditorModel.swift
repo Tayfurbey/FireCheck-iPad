@@ -732,6 +732,55 @@ final class EditorModel: ObservableObject {
         changed(ink: true)
     }
 
+    /// Sayfaları saat yönünde çeyrek döndürür; üstlerindeki yazı, öğe ve bantlar birlikte döner
+    func turnPages(_ ids: Set<UUID>) {
+        guard !readOnly else { return }
+        let list = note.pages.indices.filter { ids.contains(note.pages[$0].id) && !note.pages[$0].isBoard }
+        guard !list.isEmpty else { return }
+        if let i = list.first(where: { note.pages[$0].margin != nil }) { alert = "\(i + 1). sayfanın kenarında yazı alanı açık. Önce onu kaldır, sonra döndür."; return }
+        setReplay(false)
+        selection = nil
+        selectedItem = nil
+        controller?.pullInk()
+        let stay = currentPage
+        checkpoint(ink: true)
+        var pages = note.pages, items = note.items, tapes = note.tapes ?? []
+        var parts = InkPages.split(drawing, rects: cachedRects)
+        for i in list {
+            let old = pages[i], k = old.w / max(1, old.height), d = Double(k)
+            // (x, y) → (w − k·y, k·x): sol üst köşe sağ üste gider, sayfa genişliği aynı kalır
+            let t = CGAffineTransform(a: 0, b: k, c: -k, d: 0, tx: old.w, ty: 0)
+            let next = ((old.turn ?? 0) + 1) % 4
+            pages[i].turn = next == 0 ? nil : next
+            pages[i].aspect = 1 / old.aspect
+            parts[i] = parts[i].transformed(using: t)
+            for n in items.indices where items[n].pageID == old.id {
+                let c = CGPoint(x: items[n].frame.midX, y: items[n].frame.midY).applying(t)
+                // Yorum simgesi dik ve aynı boyda kalır
+                if items[n].comment == nil {
+                    items[n].width *= d; items[n].height *= d; items[n].fontSize *= d
+                    let a = (Double(items[n].angle) + .pi / 2).truncatingRemainder(dividingBy: 2 * .pi)
+                    items[n].rotation = abs(a) < 0.001 || abs(abs(a) - 2 * .pi) < 0.001 ? nil : a
+                }
+                items[n].x = Double(c.x) - items[n].width / 2
+                items[n].y = Double(c.y) - items[n].height / 2
+            }
+            for n in tapes.indices where tapes[n].pageID == old.id {
+                tapes[n].a = Pt(tapes[n].a.cg.applying(t))
+                tapes[n].b = Pt(tapes[n].b.cg.applying(t))
+                tapes[n].width *= d
+            }
+        }
+        note.pages = pages
+        note.items = items
+        if note.tapes != nil { note.tapes = tapes }
+        drawing = InkPages.join(parts, rects: note.pageRects)
+        rebuildStrokeIndex(dirty: Set(list.map { note.pages[$0].id }))
+        controller?.reloadAll()
+        controller?.scroll(toPage: stay, animated: false)
+        changed(ink: true)
+    }
+
     /// Sayfada y çizgisinin altındaki her şeyi kaydırır. Sığmayanlar hemen arkaya eklenen yeni sayfaya geçer; yukarı çekmek boşluğu kapatır.
     func insertSpace(page i: Int, at y: CGFloat, by dy: CGFloat) {
         guard !readOnly, abs(dy) > 4, note.pages.indices.contains(i) else { return }

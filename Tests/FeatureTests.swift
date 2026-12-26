@@ -795,4 +795,74 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(d.notes[0].pages.count, 1)
         XCTAssertEqual(try d.loadInk(m.note.id).strokes.count, 1)
     }
+
+    // MARK: 2.5
+
+    func testTurnPage() throws {
+        let raw = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { c in
+            c.beginPage()
+            UIColor.red.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 200, height: 300))
+            ("Termodinamik" as NSString).draw(at: CGPoint(x: 220, y: 400), withAttributes: [.font: UIFont.systemFont(ofSize: 20)])
+        }
+        let m = model(pages: [Page()]), s = m.store
+        m.insertPages(try s.attachPDF(raw, to: m.note.id), after: 0)
+        let id = m.note.pages[1].id, y = m.cachedRects[1].minY
+        m.inkChanged(PKDrawing(strokes: [line(100, 100, 200, 100), line(100, y + 100, 300, y + 100)]))
+        var i = Item(pageID: id, x: 100, y: 300, width: 200, height: 100)
+        i.text = "a"
+        m.add(i, select: false)
+        let before = m.note, box = m.pageDrawing(at: 1, local: true).bounds
+        m.note.scale = nil
+        m.turnPages([id])
+        let p = m.note.pages[1]
+        XCTAssertEqual(p.turn, 1)
+        XCTAssertEqual(p.aspect, 2.0 / 3, accuracy: 0.001)
+        XCTAssertNil(m.note.pages[0].turn)
+        // k = 800/1200; (100..300, 100) → x = 800 − 66,7, y = 66,7..200
+        let b = m.pageDrawing(at: 1, local: true).bounds
+        XCTAssertEqual(b.midX, 733.3, accuracy: 3)
+        XCTAssertEqual(b.midY, 133.3, accuracy: 3)
+        let q = try XCTUnwrap(m.note.items.first)
+        XCTAssertEqual(q.frame.midX, 800 - 350 * 2 / 3, accuracy: 0.5)
+        XCTAssertEqual(q.frame.midY, 200 * 2 / 3, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(q.rotation), .pi / 2, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(m.note.scale(on: id)).perUnit, 210.0 / 800 * 1.5, accuracy: 0.001)
+        // Kırmızı çeyrek sol üstten sağ üste gider; üç görünümde de
+        for theme in [PDFTheme.original, .sepia, .dark] {
+            var n = m.note
+            n.pdfTheme = theme
+            let img = PaperRenderer(note: n, dir: m.dir).image(page: 1, drawing: PKDrawing(), width: 400)
+            let w = img.cgImage!.width, h = img.cgImage!.height
+            let r = pixel(img, w * 3 / 4, h / 4), l = pixel(img, w / 4, h / 4)
+            XCTAssertGreaterThan(Int(r[0]) - Int(r[1]), 60, "\(theme) \(r)")
+            XCTAssertLessThan(Int(l[0]) - Int(l[1]), 40, "\(theme) \(l)")
+        }
+        // Uzun basılan kelime dönük sayfada da bulunur: PDF (260, 412) → ekran (800 − 412·4/3, 260·4/3)
+        XCTAssertEqual(PDFTextLookup.word(in: m.note, page: 1, at: CGPoint(x: 800 - 412 * 4 / 3, y: 260 * 4 / 3), dir: m.dir)?.word, "Termodinamik")
+        // Dışa aktarılan PDF yatay ve metni duruyor
+        let out = try XCTUnwrap(PDFDocument(url: try PaperRenderer(note: m.note, dir: m.dir).exportPDF(drawing: m.drawing)))
+        let e = try XCTUnwrap(out.page(at: 1)).bounds(for: .mediaBox)
+        XCTAssertGreaterThan(e.width, e.height)
+        XCTAssertTrue(out.string?.contains("Termodinamik") ?? false)
+        // Diske yazılır, geri alınır; dört dönüş başa getirir
+        m.saveNow()
+        s.flush()
+        let d = Store(root: s.root)
+        XCTAssertEqual(d.notes[0].pages[1].turn, 1)
+        XCTAssertEqual(try XCTUnwrap(try d.loadPageInks(d.notes[0]).pages[id]).bounds.midX, b.midX, accuracy: 1)
+        m.undo()
+        XCTAssertEqual(m.note.pages, before.pages)
+        XCTAssertEqual(m.pageDrawing(at: 1, local: true).bounds.midX, box.midX, accuracy: 1)
+        for _ in 0..<4 { m.turnPages([id]) }
+        XCTAssertNil(m.note.pages[1].turn)
+        XCTAssertNil(m.note.items[0].rotation)
+        XCTAssertEqual(m.note.items[0].x, 100, accuracy: 0.5)
+        XCTAssertEqual(m.pageDrawing(at: 1, local: true).bounds.midY, box.midY, accuracy: 2)
+        // Kenar alanı açık sayfa döndürülmez
+        m.setMargin(0.4, pages: [id])
+        m.turnPages([id])
+        XCTAssertNil(m.note.pages[1].turn)
+        XCTAssertNotNil(m.alert)
+    }
 }
