@@ -1,0 +1,6 @@
+*.xcodeproj/
+build/
+Payload/
+ipa/
+shots/
+FireCheck/Info.plist

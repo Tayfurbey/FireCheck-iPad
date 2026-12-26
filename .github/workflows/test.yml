@@ -1,0 +1,70 @@
+# iPad simülatöründe birim + arayüz testleri; ekran görüntülerini saklar. Elle başlatılır.
+# Uygulama bir kez derlenir, testler aynı derlemeyi paylaşıp ayrı makinelerde aynı anda çalışır.
+name: Test
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "| ayrı makine, boşluk aynı makinede sırayla"
+        default: "unit testText|testInk testAudio|testTools testStudy|testFiles|testDaily testFolder"
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    outputs:
+      groups: ${{ steps.g.outputs.groups }}
+    timeout-minutes: 15
+    steps:
+      - id: g
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: jq -cn --arg t "$TESTS" '$t | split("|")' | sed 's/^/groups=/' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: Derle
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project FireCheck.xcodeproj -scheme FireCheck -destination "generic/platform=iOS Simulator" \
+            ARCHS=arm64 -derivedDataPath dd > test.log 2>&1 || { grep -E "error:" test.log | sort -u | head -40; exit 1; }
+          tar czf products.tgz -C dd/Build/Products .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: products
+          retention-days: 1
+          path: |
+            products.tgz
+            test.log
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ${{ fromJSON(needs.build.outputs.groups) }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: products}
+      - name: Test
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          mkdir -p /tmp/shots p && tar xzf products.tgz -C p
+          ID=$(xcrun simctl list devices available | grep -E "iPad (Pro|Air) 11" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl list devices available | grep "$ID"
+          ONLY=""
+          for t in $TESTS; do case $t in unit) ONLY="$ONLY -only-testing:FireCheckTests";; test[A-Z]*) ONLY="$ONLY -only-testing:FireCheckUITests/FlowTests/$t";; esac; done
+          set -o pipefail
+          xcodebuild test-without-building -xctestrun p/*.xctestrun -destination "id=$ID" \
+            $ONLY -parallel-testing-enabled NO > test.log 2>&1 && R=0 || R=1
+          grep -E "error:|Test Case.*(passed|failed)|Executed|Fatal|crash|^HIZ" test.log | sort -u | head -60
+          exit $R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sonuc-${{ strategy.job-index }}
+          path: |
+            /tmp/shots
+            test.log

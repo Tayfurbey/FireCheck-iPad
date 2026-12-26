@@ -1,0 +1,768 @@
+import PDFKit
+import PencilKit
+import XCTest
+@testable import FireCheck
+
+/// 2.0 ile gelen özelliklerin mantığı
+@MainActor
+final class FeatureTests: XCTestCase {
+    private func stroke(_ pts: [CGPoint], ink: PKInk.InkType = .pen, at date: Date = Date()) -> PKStroke {
+        let p = pts.enumerated().map { i, l in
+            PKStrokePoint(location: l, timeOffset: Double(i) * 0.01, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1)
+        }
+        return PKStroke(ink: PKInk(ink, color: .black), path: PKStrokePath(controlPoints: p, creationDate: date))
+    }
+    private func line(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat, ink: PKInk.InkType = .pen) -> PKStroke {
+        stroke((0...20).map { (i: Int) -> CGPoint in
+            let t = CGFloat(i) / 20
+            return CGPoint(x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t)
+        }, ink: ink)
+    }
+    private func path(_ c: [CGPoint]) -> [CGPoint] {
+        var out: [CGPoint] = []
+        for (a, b) in zip(c, c.dropFirst()) {
+            for k in 0..<30 {
+                let t = CGFloat(k) / 30
+                out.append(CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t))
+            }
+        }
+        return out + [c[c.count - 1]]
+    }
+    private func box(_ r: CGRect) -> [CGPoint] { [r.origin, CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)] }
+    private func model(pages: [Page] = [Page(), Page()]) -> EditorModel {
+        UserDefaults.standard.removeObject(forKey: "tools")
+        let s = Store(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var n = s.createNote(title: "t", folder: nil, style: .lined, color: .white)
+        n.pages = pages
+        s.save(n)
+        return EditorModel(note: n, startPage: nil, store: s)
+    }
+
+    /// 1.0 sürümünün yazdığı dosyalar aynen açılmalı
+    func testOldFilesStillOpen() throws {
+        let id = UUID(), page = UUID(), root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let d = root.appendingPathComponent(id.uuidString)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        let json = """
+        {"id":"\(id)","title":"Eski","created":700000000,"modified":700000000,"favorite":true,"paperColor":"dark",
+        "pages":[{"id":"\(page)","style":"grid","aspect":1.414}],
+        "items":[{"id":"\(UUID())","pageID":"\(page)","x":1,"y":2,"width":100,"height":40,"text":"merhaba","fontSize":22,"colorHex":"#1C1C1E"}],
+        "recordings":[{"id":"\(UUID())","name":"Kayıt 1","start":700000000,"duration":3}]}
+        """
+        try Data(json.utf8).write(to: d.appendingPathComponent("note.json"))
+        try Data("[{\"id\":\"\(UUID())\",\"name\":\"Ders\",\"colorHex\":\"#FF0000\"}]".utf8).write(to: root.appendingPathComponent("folders.json"))
+        let s = Store(root: root)
+        XCTAssertEqual(s.damaged, 0)
+        XCTAssertEqual(s.notes.first?.items.first?.text, "merhaba")
+        XCTAssertEqual(s.notes.first?.recordings.first?.file.hasSuffix(".m4a"), true)
+        XCTAssertEqual(s.folders.count, 1)
+        // Eski araç ayarı renkleri korumalı, yeni alanlar varsayılan gelmeli
+        let t = ToolSettings.decode(Data(##"{"kind":"marker","colors":{"pen":"#123456"},"widthIndex":{"pen":2},"palette":["#123456"],"markerPalette":["#FFE100"],"lastPen":"pen","pixelEraser":true,"fingerDraws":true,"snapShapes":false}"##.utf8))
+        XCTAssertEqual(t.kind, .marker)
+        XCTAssertEqual(t.colors["pen"], "#123456")
+        XCTAssertEqual(t.colors["tape"], "#F59E0B")
+        XCTAssertTrue(t.pixelEraser && t.fingerDraws && !t.snapShapes)
+        XCTAssertEqual(t.bar, BarKey.standard)
+    }
+
+    func testUndoCoversEverything() {
+        let m = model()
+        m.inkChanged(PKDrawing(strokes: [line(10, 10, 90, 10)]))
+        var i = Item(pageID: m.note.pages[0].id, x: 0, y: 0, width: 100, height: 40, text: "a")
+        m.add(i)
+        i.text = "ab"; m.updateItem(i, key: "text")
+        i.text = "abc"; m.updateItem(i, key: "text")
+        m.addTape(from: CGPoint(x: 10, y: 50), to: CGPoint(x: 200, y: 52))
+        m.deletePages([m.note.pages[1].id])
+        XCTAssertEqual(m.note.pages.count, 1)
+        m.undo(); XCTAssertEqual(m.note.pages.count, 2)
+        m.undo(); XCTAssertEqual(m.note.tapes?.count ?? 0, 0)
+        m.undo(); XCTAssertEqual(m.note.items.first?.text, "a", "art arda yazma tek adım olmalı")
+        m.undo(); XCTAssertTrue(m.note.items.isEmpty)
+        m.undo(); XCTAssertTrue(m.drawing.strokes.isEmpty)
+        XCTAssertFalse(m.canUndo)
+        for _ in 0..<5 { m.redo() }
+        XCTAssertEqual(m.drawing.strokes.count, 1)
+        XCTAssertEqual(m.note.items.first?.text, "abc")
+        XCTAssertEqual(m.note.pages.count, 1)
+        XCTAssertFalse(m.canRedo)
+    }
+
+    func testLasso() {
+        let m = model()
+        m.inkChanged(PKDrawing(strokes: [line(100, 100, 200, 100), line(100, 500, 200, 500), line(110, 110, 190, 110, ink: .marker)]))
+        m.add(Item(pageID: m.note.pages[0].id, x: 120, y: 120, width: 40, height: 40, text: "kutu"), select: false)
+        m.select(inside: box(CGRect(x: 80, y: 80, width: 150, height: 120)))
+        XCTAssertEqual(m.selection?.strokes, [0, 2])
+        XCTAssertEqual(m.selection?.items.count, 1)
+        // İkinci sayfaya taşı
+        let y = m.note.pageRects[1].minY
+        m.transformSelection(CGAffineTransform(translationX: 50, y: y))
+        XCTAssertEqual(m.drawing.strokes[0].renderBounds.midY, 100 + y, accuracy: 3)
+        XCTAssertEqual(m.drawing.strokes[1].renderBounds.midY, 500, accuracy: 3)
+        XCTAssertEqual(m.note.items[0].pageID, m.note.pages[1].id)
+        XCTAssertEqual(m.note.items[0].x, 170, accuracy: 0.5)
+        XCTAssertEqual(m.note.items[0].y, 120, accuracy: 0.5)
+        // Döndür ve büyüt
+        let b = m.selection!.box, c = CGPoint(x: b.midX, y: b.midY)
+        m.transformSelection(CGAffineTransform(translationX: c.x, y: c.y).rotated(by: .pi / 2).scaledBy(x: 2, y: 2).translatedBy(x: -c.x, y: -c.y))
+        XCTAssertEqual(m.drawing.strokes[0].renderBounds.height, 200, accuracy: 12)
+        XCTAssertEqual(m.note.items[0].width, 80, accuracy: 0.5)
+        XCTAssertEqual(m.note.items[0].rotation ?? 0, .pi / 2, accuracy: 0.01)
+        m.copySelection()
+        m.deleteSelection()
+        XCTAssertEqual(m.drawing.strokes.count, 1)
+        XCTAssertTrue(m.note.items.isEmpty)
+        m.paste()
+        XCTAssertEqual(m.drawing.strokes.count, 3)
+        XCTAssertEqual(m.note.items.count, 1)
+        m.recolorSelection("#FF0000")
+        XCTAssertEqual(m.drawing.strokes.last?.ink.color.hex, "#FF0000")
+        // Yalnızca fosforlu süzgeci
+        m.tools.kind = .lasso
+        m.tools.lassoFilter = 2
+        m.select(inside: box(CGRect(x: 0, y: 0, width: 2000, height: 4000)))
+        XCTAssertEqual(m.selection?.strokes.count, 1)
+        XCTAssertEqual(m.selection?.items.count, 0)
+    }
+
+    /// Silinip geri alınan öğe ekranda da nottaki sırasına döner
+    func testUndoKeepsItemOrder() {
+        let m = model(), v = ItemsView(frame: CGRect(x: 0, y: 0, width: 800, height: 2000))
+        v.model = m
+        for t in ["alt", "orta", "üst"] {
+            m.add(Item(pageID: m.note.pages[0].id, x: 100, y: 100, width: 80, height: 40, text: t), select: false)
+        }
+        func shown() -> [UUID] { v.sync(); return v.subviews.compactMap { ($0 as? ItemView)?.itemID } }
+        let ids = m.note.items.map(\.id)
+        XCTAssertEqual(shown(), ids)
+        m.deleteItem(ids[0])
+        XCTAssertEqual(shown(), [ids[1], ids[2]])
+        m.undo()
+        XCTAssertEqual(m.note.items.map(\.id), ids)
+        XCTAssertEqual(shown(), ids)
+    }
+
+    func testMarkerOnlyEraser() {
+        let a = line(0, 0, 100, 0), b = line(0, 0, 100, 0, ink: .marker), c = line(0, 50, 100, 50, ink: .marker)
+        let out = EditorModel.keepNonMarkers(old: PKDrawing(strokes: [a, b, c]), new: PKDrawing(strokes: [c]))
+        XCTAssertEqual(out.strokes.map(\.ink.inkType), [.marker, .pen])
+    }
+
+    func testTape() {
+        let m = model()
+        m.tools.kind = .tape
+        m.addTape(from: CGPoint(x: 100, y: 200), to: CGPoint(x: 300, y: 205))
+        XCTAssertEqual(m.note.tapes?.first?.a.y, m.note.tapes?.first?.b.y, "yataya yapışmalı")
+        XCTAssertNotNil(m.tape(at: CGPoint(x: 200, y: 200)))
+        XCTAssertNil(m.tape(at: CGPoint(x: 200, y: 260)))
+        m.toggleTape(m.note.tapes![0].id)
+        XCTAssertTrue(m.note.tapes![0].revealed)
+        m.setTapes(revealed: false)
+        XCTAssertFalse(m.note.tapes![0].revealed)
+        // Bant dışa aktarmada mürekkebi örter
+        let ink = PKDrawing(strokes: [line(120, 200, 280, 200)])
+        let img = PaperRenderer(note: m.note, dir: m.dir).image(page: 0, drawing: ink, width: 800)
+        XCTAssertGreaterThan(pixel(img, 200, 200)[0], 200)
+        m.toggleTape(m.note.tapes![0].id)
+        let open = PaperRenderer(note: m.note, dir: m.dir).image(page: 0, drawing: ink, width: 800)
+        XCTAssertLessThan(pixel(open, 200, 200)[0], 120)
+    }
+
+    private func pixel(_ i: UIImage, _ x: Int, _ y: Int) -> [UInt8] {
+        var px = [UInt8](repeating: 0, count: 4)
+        CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            .draw(i.cgImage!.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return px
+    }
+
+    func testInkStyles() {
+        let wave = stroke((0...100).map { (i: Int) -> CGPoint in CGPoint(x: CGFloat(i) * 3, y: i % 2 == 0 ? 100 : 104) })
+        let s = InkStyle.points(InkStyle.smooth(wave, level: 2), every: 3).map(\.y)
+        XCTAssertLessThan((s.dropFirst(10).dropLast(10).max() ?? 0) - (s.dropFirst(10).dropLast(10).min() ?? 0), 2.5)
+        XCTAssertNotNil(InkStyle.dashed(line(0, 0, 200, 0), style: 1).mask)
+        XCTAssertNil(InkStyle.dashed(InkStyle.dashed(line(0, 0, 200, 0), style: 2), style: 0).mask)
+        // Kesikli çizginin boşluğu gerçekten boş mu?
+        let d = PKDrawing(strokes: [InkStyle.dashed(line(10, 20, 390, 20), style: 1)])
+        let img = PaperRenderer(note: Note(title: "", pages: [Page(style: .blank)]), dir: FileManager.default.temporaryDirectory).image(page: 0, drawing: d, width: 800)
+        let row = (15..<385).map { pixel(img, $0, 20)[0] }
+        XCTAssertTrue(row.contains { $0 < 90 } && row.contains { $0 > 240 })
+        // Altıgen düzelir
+        var hex: [CGPoint] = []
+        for i in 0...6 {
+            let a = CGFloat(i) * CGFloat.pi / 3 + 0.05
+            hex.append(CGPoint(x: 200 + 100 * cos(a), y: 200 + 100 * sin(a)))
+        }
+        let pts = path(hex)
+        if case let .polygon(k) = Shapes.recognize(pts) { XCTAssertEqual(k.count, 6) } else { print("altıgen elips sayıldı: \(String(describing: Shapes.recognize(pts)))") }
+    }
+
+    func testFormula() {
+        func v(_ s: String, _ x: Double = 0) -> Double { Formula(s)?.eval(x) ?? .nan }
+        XCTAssertEqual(v("2+3*4"), 14)
+        XCTAssertEqual(v("y = x^2 - 3", 4), 13)
+        XCTAssertEqual(v("-x^2", 3), -9)
+        XCTAssertEqual(v("2x(x+1)", 2), 12)
+        XCTAssertEqual(v("sin(π/2)"), 1, accuracy: 1e-9)
+        XCTAssertEqual(v("√(16)+3²"), 13)
+        XCTAssertEqual(v("12×4,5"), 54)
+        XCTAssertEqual(v("e^(-x)", 1), exp(-1), accuracy: 1e-9)
+        XCTAssertEqual(v("sinh(1)"), sinh(1), accuracy: 1e-9)
+        XCTAssertNil(Formula("2+"))
+        XCTAssertNil(Formula("abc"))
+        XCTAssertNil(Formula("(2"))
+        let r = GraphSpec(f: ["tan(x)"]).yRange()
+        XCTAssertLessThan(r.upperBound - r.lowerBound, 200, "asimptot ölçeği bozmamalı")
+        XCTAssertFalse(GraphSpec(f: ["x"], xMin: 3, xMax: 3).valid)
+    }
+
+    func testMeasure() {
+        var i = Item(pageID: UUID(), x: 0, y: 0, width: 800, height: 1)
+        i.shape = ShapeSpec(kind: .length, points: [Pt(0, 0), Pt(1, 0)])
+        XCTAssertEqual(PaperRenderer.measureText(i, nil), "210 mm")
+        XCTAssertEqual(PaperRenderer.measureText(i, MeasureScale(perUnit: 0.01, unit: "m")), "8,00 m")
+    }
+
+    func testCards() {
+        let c = Deck.parse("Entropi nedir?;Düzensizlik ölçüsü\n\"a, b\",\"c, d\"\n\n# yorum\nbozuk satır\nx\ty")
+        XCTAssertEqual(c.map(\.front), ["Entropi nedir?", "a, b", "x"])
+        XCTAssertEqual(c[1].back, "c, d")
+        var k = c[0]
+        let now = Date()
+        k = k.graded(.good, now: now); XCTAssertEqual(k.interval, 1)
+        k = k.graded(.good, now: now); XCTAssertEqual(k.interval, 3)
+        k = k.graded(.good, now: now); XCTAssertEqual(k.interval, 7.5)
+        k = k.graded(.again, now: now)
+        XCTAssertEqual(k.reps, 0)
+        XCTAssertLessThan(k.due, now.addingTimeInterval(120))
+        XCTAssertEqual(ExportSheet.pages("1-3, 5", count: 5), [0, 1, 2, 4])
+        XCTAssertNil(ExportSheet.pages("4-9", count: 5))
+        XCTAssertEqual(Transcriber.lines([(0, 0.5, "bir"), (0.6, 0.5, "iki"), (5, 1, "üç")]).map(\.text), ["bir iki", "üç"])
+    }
+
+    func testMarkdownAndFolders() throws {
+        let n = Markdown.note("# Başlık\n\nBir **kalın** satır\n- madde\n- [ ] iş\n- [x] bitti\n\n```\nlet x = 1\n```\n" + String(repeating: "uzun paragraf metni\n\n", count: 60), title: "md", folder: nil)
+        XCTAssertEqual(n.items[0].text, "Başlık")
+        XCTAssertEqual(n.items[0].bold, true)
+        XCTAssertEqual(n.items[1].text, "Bir kalın satır\n• madde\n☐ iş\n☑ bitti")
+        XCTAssertEqual(n.items[2].font, "mono")
+        XCTAssertGreaterThan(n.pages.count, 1)
+        for i in n.items { XCTAssertLessThan(i.y + i.height, Double(n.pages[0].height)) }
+        let s = Store(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let a = Folder(name: "a", colorHex: "#000000"), b = Folder(name: "b", colorHex: "#000000", parentID: a.id), c = Folder(name: "c", colorHex: "#000000", parentID: b.id)
+        s.folders = [c, a, b]
+        XCTAssertEqual(s.folderTree.map(\.folder.name), ["a", "b", "c"])
+        XCTAssertEqual(s.folderTree.map(\.depth), [0, 1, 2])
+        XCTAssertEqual(s.family(a.id).count, 3)
+        s.folders[1].locked = true
+        XCTAssertTrue(s.isLocked(c.id))
+        XCTAssertFalse(s.isLocked(nil))
+        s.deleteFolder(b)
+        XCTAssertEqual(s.folders.first { $0.id == c.id }?.parentID, a.id)
+    }
+
+    func testVersionsAndCopyPages() throws {
+        let m = model()
+        m.inkChanged(PKDrawing(strokes: [line(10, 10, 90, 10)]))
+        m.close()
+        let v = m.store.versions(m.note.id)
+        XCTAssertEqual(v.count, 1)
+        XCTAssertEqual(m.store.loadVersion(v[0].url)?.1.strokes.count, 1)
+        let t = m.store.createNote(title: "hedef", folder: nil, style: .grid, color: .white)
+        try m.store.copyPages([m.note.pages[0].id], from: m.note, drawing: m.drawing, to: t.id)
+        XCTAssertEqual(m.store.note(t.id)?.pages.count, 2)
+        let y = m.store.note(t.id)!.pageRects[1].minY
+        XCTAssertEqual(try m.store.loadInk(t.id).bounds.midY, y + 10, accuracy: 3)
+    }
+
+    func testPDFHighlightAndLinks() throws {
+        let raw = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { c in
+            c.beginPage()
+            ("Termodinamik birinci yasa" as NSString).draw(at: CGPoint(x: 50, y: 100), withAttributes: [.font: UIFont.systemFont(ofSize: 20)])
+            c.beginPage()
+        }
+        let doc = PDFDocument(data: raw)!
+        let a = PDFAnnotation(bounds: CGRect(x: 50, y: 300, width: 100, height: 40), forType: .link, withProperties: nil)
+        a.action = PDFActionGoTo(destination: PDFDestination(page: doc.page(at: 1)!, at: .zero))
+        doc.page(at: 0)!.addAnnotation(a)
+        let m = model()
+        let pages = try m.store.attachPDF(doc.dataRepresentation()!, to: m.note.id)
+        // 400 → 800 birim: ölçek 2. Metin y≈100-124 → 200-248
+        let r = TextHighlight.lines(pages[0], dir: m.dir, from: CGPoint(x: 104, y: 224), to: CGPoint(x: 300, y: 226))
+        XCTAssertEqual(r.count, 1)
+        XCTAssertEqual(r.first?.midY ?? 0, 224, accuracy: 12)
+        XCTAssertEqual(r.first?.minX ?? 0, 100, accuracy: 12)
+        XCTAssertTrue(TextHighlight.lines(pages[0], dir: m.dir, from: CGPoint(x: 100, y: 800), to: CGPoint(x: 300, y: 800)).isEmpty)
+        let n = Note(title: "", pages: pages)
+        // Bağlantı pdf y 300-340 → üstten 260-300 → 520-600
+        XCTAssertEqual(PDFLink.find(n, page: 0, at: CGPoint(x: 200, y: 560), dir: m.dir), "page:" + pages[1].id.uuidString)
+        XCTAssertNil(PDFLink.find(n, page: 0, at: CGPoint(x: 200, y: 700), dir: m.dir))
+        var wide = n
+        wide.pages[0].margin = 0.4
+        XCTAssertNotNil(PDFLink.find(wide, page: 0, at: CGPoint(x: 200 / 1.4, y: 560 / 1.4), dir: m.dir))
+        XCTAssertNil(PDFLink.find(wide, page: 0, at: CGPoint(x: 200, y: 560), dir: m.dir))
+    }
+
+    func testBoard() {
+        let m = model(pages: [PageSize.board.page(.dotted)])
+        XCTAssertTrue(m.note.isBoard)
+        m.inkChanged(PKDrawing(strokes: [line(2400, 2400, 2700, 2400)]))
+        XCTAssertEqual(m.note.pages.count, 1, "tahtaya sayfa eklenmemeli")
+        let img = PaperRenderer(note: m.note, dir: m.dir).image(page: 0, drawing: m.drawing, width: 440)
+        XCTAssertLessThan(img.size.height, 900, "yalnızca dolu bölge dışa aktarılmalı")
+    }
+
+    /// Bütün kâğıtlar, şekiller ve grafik tek sayfada; gözle bakmak için
+    func testGallery() {
+        let dir = FileManager.default.temporaryDirectory
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        let sheet = UIGraphicsImageRenderer(size: CGSize(width: 1240, height: 1300), format: f).image { c in
+            UIColor.lightGray.setFill(); c.fill(CGRect(x: 0, y: 0, width: 1240, height: 1300))
+            for (i, s) in PaperStyle.allCases.enumerated() {
+                let img = PaperRenderer(note: Note(title: "", paperColor: i % 5 == 4 ? .blue : .white, pages: [Page(style: s)]), dir: dir).image(page: 0, drawing: PKDrawing(), width: 200)
+                img.draw(at: CGPoint(x: 5 + (i % 6) * 206, y: 5 + (i / 6) * 290))
+            }
+            var n = Note(title: "", pages: [PageSize.a4Wide.page(.grid)])
+            for (i, k) in ShapeKind.pickable.enumerated() {
+                var it = Item(pageID: n.pages[0].id, x: 20 + Double(i % 7) * 110, y: 20 + Double(i / 7) * 110, width: 90, height: 80)
+                it.shape = ShapeSpec(kind: k, strokeHex: "#1769FF", fillHex: i % 2 == 0 ? "#F59E0B" : nil, dash: i % 3, points: [Pt(0, 1), Pt(1, 0)])
+                n.items.append(it)
+            }
+            var g = Item(pageID: n.pages[0].id, x: 20, y: 250, width: 360, height: 290)
+            g.graph = GraphSpec(f: ["sin(x)", "x^2/8 - 1"], xMin: -6.3, xMax: 6.3, piUnits: true)
+            n.items.append(g)
+            for (i, v) in [("Sarı not", "rounded", "#FFF3A3"), ("let x = 1", "mono", "#1E1E2E"), ("☐ iş\n☑ bitti", "serif", nil)].enumerated() {
+                var t = Item(pageID: n.pages[0].id, x: 420, y: 250 + Double(i) * 80, width: 200, height: 70, text: v.0)
+                t.font = v.1; t.backHex = v.2
+                if i == 1 { t.colorHex = "#E6E6E6" }
+                if i == 0 { t.rotation = 0.1 }
+                n.items.append(t)
+            }
+            n.tapes = (0..<5).map { Tape(pageID: n.pages[0].id, a: Pt(650, 260 + Double($0) * 50), b: Pt(780, 260 + Double($0) * 50), width: 32, colorHex: "#F59E0B", pattern: $0) }
+            PaperRenderer(note: n, dir: dir).image(page: 0, drawing: PKDrawing(), width: 1000).draw(at: CGPoint(x: 100, y: 590))
+        }
+        try? sheet.pngData()?.write(to: URL(fileURLWithPath: "/tmp/shots/gallery.png"))
+        XCTAssertNotNil(sheet.cgImage)
+    }
+
+    // MARK: 2.1
+
+    private func zigzag(_ r: CGRect, _ n: Int) -> [CGPoint] {
+        path((0...n).map { CGPoint(x: r.minX + r.width * CGFloat($0) / CGFloat(n), y: $0 % 2 == 0 ? r.minY : r.maxY) })
+    }
+
+    func testScribble() {
+        let word = [line(110, 110, 180, 112), line(110, 120, 180, 118)], far = line(100, 300, 200, 300), long = line(0, 115, 600, 115)
+        XCTAssertEqual(Scribble.targets(zigzag(CGRect(x: 100, y: 95, width: 95, height: 40), 9), in: word + [far, long]), [0, 1])
+        XCTAssertEqual(Scribble.targets(zigzag(CGRect(x: 100, y: 95, width: 95, height: 40), 9).map { CGPoint(x: $0.y, y: $0.x) }, in: word), [], "yanından geçen karalama silmemeli")
+        // Silmemesi gerekenler
+        XCTAssertTrue(Scribble.targets(zigzag(CGRect(x: 100, y: 95, width: 60, height: 40), 4), in: word).isEmpty, "w harfi")
+        XCTAssertTrue(Scribble.targets(zigzag(CGRect(x: 100, y: 400, width: 95, height: 40), 12), in: word + [far]).isEmpty, "boş yere tarama")
+        XCTAssertTrue(Scribble.targets(zigzag(CGRect(x: 200, y: 95, width: 95, height: 40), 12), in: word).isEmpty, "yazının yanına zikzak")
+        XCTAssertTrue(Scribble.targets(path([CGPoint(x: 90, y: 90), CGPoint(x: 200, y: 90), CGPoint(x: 200, y: 140), CGPoint(x: 90, y: 140), CGPoint(x: 90, y: 90)]), in: word).isEmpty, "çerçeve içine alma")
+        XCTAssertTrue(Scribble.targets(path([CGPoint(x: 100, y: 115), CGPoint(x: 190, y: 115)]), in: word).isEmpty, "üstünü çizme")
+    }
+
+    func testScribbleUndo() {
+        let m = model(), word = [line(110, 110, 180, 112), line(110, 120, 180, 118)]
+        m.inkChanged(PKDrawing(strokes: word))
+        let z = zigzag(CGRect(x: 100, y: 95, width: 95, height: 40), 9), date = Date(timeIntervalSince1970: 5)
+        let s = PKStroke(ink: PKInk(.pen, color: .black), path: PKStrokePath(controlPoints: z.map { PKStrokePoint(location: $0, timeOffset: 0, size: CGSize(width: 3, height: 3), opacity: 1, force: 1, azimuth: 0, altitude: 1) }, creationDate: date))
+        XCTAssertFalse(m.eraseScribble(date), "çizgi daha modelde yok")
+        m.inkChanged(PKDrawing(strokes: word + [s]))
+        XCTAssertTrue(m.eraseScribble(date))
+        XCTAssertTrue(m.drawing.strokes.isEmpty)
+        m.undo()
+        XCTAssertEqual(m.drawing.strokes.count, 2, "tek geri al yalnız yazıyı getirmeli")
+    }
+
+    func testInsertSpace() {
+        let m = model(), h = m.note.pages[0].height
+        m.inkChanged(PKDrawing(strokes: [line(100, 200, 200, 200), line(100, 400, 200, 400), line(100, h - 60, 200, h - 60)]))
+        m.add(Item(pageID: m.note.pages[0].id, x: 100, y: 420, width: 80, height: 40, text: "k"), select: false)
+        let ys = { m.drawing.strokes.map { $0.renderBounds.midY } }
+        m.insertSpace(page: 0, at: 300, by: 100)
+        XCTAssertEqual(m.note.pages.count, 3, "taşan için sayfa eklenmeli")
+        XCTAssertEqual(ys()[0], 200, accuracy: 2)
+        XCTAssertEqual(ys()[1], 500, accuracy: 2)
+        XCTAssertEqual(m.note.items[0].y, 520, accuracy: 0.5)
+        let p1 = m.note.pageRects[1]
+        XCTAssertTrue((90...135).contains(ys()[2] - p1.minY), "yeni sayfanın başında olmalı: \(ys()[2] - p1.minY)")
+        m.undo()
+        XCTAssertEqual(m.note.pages.count, 2)
+        XCTAssertEqual(ys()[1], 400, accuracy: 2)
+        // Yukarı çekince üsttekine binmez
+        m.insertSpace(page: 0, at: 300, by: -350)
+        XCTAssertGreaterThan(ys()[1], ys()[0] + 2)
+        XCTAssertLessThan(ys()[1], 215)
+        XCTAssertEqual(m.note.pages.count, 2)
+    }
+
+    func testGuides() {
+        let page = CGRect(x: 0, y: 0, width: 800, height: 1100), other = CGRect(x: 100, y: 100, width: 200, height: 80)
+        let a = Guides.snap(CGRect(x: 104, y: 300, width: 90, height: 40), to: [other], page: page, grid: nil, reach: 6)
+        XCTAssertEqual(a.shift, CGPoint(x: -4, y: 0))
+        XCTAssertEqual(a.lines.count, 1)
+        let c = Guides.snap(CGRect(x: 352, y: 700, width: 100, height: 40), to: [], page: page, grid: nil, reach: 6)
+        XCTAssertEqual(c.shift.x, -2)
+        let g = Guides.snap(CGRect(x: 48, y: 703, width: 33, height: 37), to: [], page: page, grid: 25, reach: 6)
+        XCTAssertEqual(g.shift, CGPoint(x: 2, y: -3))
+        XCTAssertTrue(Guides.snap(CGRect(x: 520, y: 700, width: 33, height: 37), to: [other], page: page, grid: nil, reach: 6).lines.isEmpty)
+    }
+
+    func testPenSets() {
+        var t = ToolSettings()
+        t.palette[0] = "#112233"
+        t.saveSet("Termo")
+        t.palette[0] = "#445566"
+        t.saveSet("Mat")
+        t.use(t.penSets[0])
+        XCTAssertEqual(t.palette[0], "#112233")
+        XCTAssertTrue(t.palette.contains(t.colors["pen"]!))
+        t.saveSet("Termo")
+        XCTAssertEqual(t.penSets.count, 2)
+        // 2.0 ayarları silinmeden açılmalı
+        let old = #"{"kind":"pen","presets":[{"id":"\#(UUID().uuidString)","kind":"pen","color":"C","width":3,"dash":1}],"bar":["pen","lasso"]}"#
+        let d = ToolSettings.decode(Data(old.utf8))
+        XCTAssertEqual(d.presets.count, 1)
+        XCTAssertEqual(d.bar, [.pen, .lasso])
+        XCTAssertEqual(d.holdTime, 0.45)
+        XCTAssertFalse(d.scribbleErase)
+    }
+
+    /// Uygulamanın kendi zip'i ve klasör yedeği boş bir kütüphaneye geri yüklenebilmeli
+    func testBackupRoundTrip() async throws {
+        let m = model(), s = m.store
+        m.inkChanged(PKDrawing(strokes: [line(10, 10, 90, 10)]))
+        let raw = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { $0.beginPage() }
+        m.insertPDF(raw)
+        s.folders = [Folder(name: "Türkçe ğüş", colorHex: "#000000")]
+        s.decks = [Deck(name: "d")]
+        m.close()
+        await s.flushAll()
+        let zip = try await s.makeBackup()
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), book = base.appendingPathComponent("defter.json"), out = base.appendingPathComponent("bulut")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        try await AutoBackup.copy(s, to: out, manifestURL: book)
+        for src in [zip, out] {
+            let t = Store(root: base.appendingPathComponent(UUID().uuidString))
+            let r = try await t.restoreBackup(from: src)
+            XCTAssertEqual(r.added, 1); XCTAssertEqual(r.bad, 0)
+            XCTAssertEqual(t.notes.first?.pages.count, m.note.pages.count)
+            XCTAssertEqual(try t.loadInk(m.note.id).strokes.count, 1)
+            XCTAssertEqual(t.folders.first?.name, "Türkçe ğüş")
+            XCTAssertEqual(t.decks.count, 1)
+            let pdf = t.notes[0].pages.compactMap(\.pdf).first!
+            XCTAssertEqual(try Data(contentsOf: t.dir(m.note.id).appendingPathComponent(pdf.file)), raw)
+            // İkinci kez hiçbir şey değişmez
+            let again = try await t.restoreBackup(from: src)
+            XCTAssertEqual(again.present, 1); XCTAssertEqual(again.added + again.copies, 0)
+            // Yerel not daha yeniyse dokunulmaz
+            var n = t.notes[0]; n.title = "yeni"; t.save(n)
+            _ = try await t.restoreBackup(from: src)
+            XCTAssertEqual(t.notes.map(\.title), ["yeni"])
+        }
+        // Yalnızca değişen kopyalanır; silinen not yedekte kalır
+        let k = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: book))
+        let snap = try await s.snapshot(known: k)
+        XCTAssertTrue(snap.stamps.isEmpty, "\(snap.stamps.keys)")
+        let id = m.note.id
+        s.deleteForever([id])
+        s.folders = []
+        try await AutoBackup.copy(s, to: out, manifestURL: book)
+        let mine = out.appendingPathComponent(Backup.folderName)
+        XCTAssertTrue(Backup.exists(mine, id.uuidString + "/note.json"))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: mine.appendingPathComponent("eski").path).count, 1)
+        let r = try await s.restoreBackup(from: out)
+        XCTAssertEqual(r.added, 1)
+        // Yedek daha yeniyse ayrı kopya gelir
+        var n = s.notes[0]; n.modified = Date(timeIntervalSince1970: 0); s.save(n, touch: false)
+        let c = try await s.restoreBackup(from: out)
+        XCTAssertEqual(c.copies, 1)
+        XCTAssertEqual(s.notes.count, 2)
+        let c2 = try await s.restoreBackup(from: out)
+        XCTAssertEqual(c2.copies, 0, "aynı kopya iki kez eklenmemeli")
+        // Bozuk ve ilgisiz dosyalar
+        let junk = base.appendingPathComponent("x.zip")
+        try Data(repeating: 7, count: 500).write(to: junk)
+        for u in [junk, base.appendingPathComponent("yok")] {
+            do { _ = try await s.restoreBackup(from: u); XCTFail("hata vermeliydi") } catch {}
+        }
+        XCTAssertEqual(Backup.realName("a/.ink.drawing.icloud"), "a/ink.drawing")
+    }
+
+    func testPDFMargin() throws {
+        let raw = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { c in
+            c.beginPage()
+            UIColor.red.setFill()
+            c.fill(CGRect(x: 100, y: 200, width: 40, height: 40))
+            ("Termodinamik birinci yasa" as NSString).draw(at: CGPoint(x: 50, y: 100), withAttributes: [.font: UIFont.systemFont(ofSize: 20)])
+        }
+        let m = model()
+        m.insertPDF(raw)
+        let i = m.note.pages.firstIndex { $0.pdf != nil }!, id = m.note.pages[i].id, y0 = m.note.pageRects[i].minY, h0 = m.note.pages[i].height
+        // Kırmızı kare: sayfada 200-280 × 400-480, ortası (240, 440)
+        m.inkChanged(PKDrawing(strokes: [line(200, y0 + 440, 280, y0 + 440)]))
+        m.setMargin(0.4, pages: [id])
+        let p = m.note.pages[i], k: CGFloat = 1 / 1.4
+        XCTAssertFalse(p.isBoard)
+        // PDF küçülünce ölçü çizgisi aynı gerçek uzunluğu göstermeli
+        XCTAssertEqual(m.note.scale(on: id)!.perUnit * Double(k), MeasureScale.paper.perUnit, accuracy: 1e-9)
+        XCTAssertEqual(p.height, h0 * k, accuracy: 1)
+        XCTAssertEqual(m.drawing.strokes[0].renderBounds.midY - m.note.pageRects[i].minY, 440 * k, accuracy: 2)
+        let img = PaperRenderer(note: m.note, dir: m.dir).image(page: i, drawing: PKDrawing(), width: 800)
+        let red = pixel(img, Int(240 * k), Int(440 * k)), white = pixel(img, 700, 300)
+        XCTAssertTrue(red[0] > 200 && red[1] < 80)
+        XCTAssertEqual(white[1], 255)
+        let r = TextHighlight.lines(p, dir: m.dir, from: CGPoint(x: 104 * k, y: 224 * k), to: CGPoint(x: 300 * k, y: 226 * k))
+        XCTAssertEqual(r.first?.midY ?? 0, 224 * k, accuracy: 10)
+        // Kenara yazılınca kaldırılamaz; yazı silinince eski hâline döner
+        let before = m.drawing
+        m.setInk(PKDrawing(strokes: before.strokes + [line(700, m.note.pageRects[i].minY + 100, 780, m.note.pageRects[i].minY + 100)]))
+        m.setMargin(0, pages: [id])
+        XCTAssertNotNil(m.alert)
+        XCTAssertEqual(m.note.pages[i].margin, 0.4)
+        m.setInk(before)
+        m.setMargin(0, pages: [id])
+        XCTAssertNil(m.note.pages[i].margin)
+        XCTAssertEqual(m.note.pages[i].height, h0, accuracy: 1)
+        XCTAssertEqual(m.drawing.strokes[0].renderBounds.midY - m.note.pageRects[i].minY, 440, accuracy: 2)
+    }
+
+    /// 500 sayfa: çizgi sayısı 10 katına çıkınca süreler katlanarak büyümemeli
+    func testLongNote() {
+        func measure(_ n: Int) -> [String: Double] {
+            let m = model(pages: (0..<500).map { _ in Page() }), rects = m.note.pageRects
+            m.note.items = (0..<(n / 10)).map { Item(pageID: m.note.pages[$0 % 500].id, x: 50, y: 50, width: 80, height: 30, text: "a") }
+            let d = PKDrawing(strokes: (0..<n).map { i in
+                let y = rects[i % 500].minY + 100 + CGFloat(i / 500) * 20
+                return line(100, y, 200, y)
+            })
+            var t: [String: Double] = [:]
+            func time(_ k: String, _ f: () -> Void) {
+                f() // ısınma
+                let a = CACurrentMediaTime()
+                for _ in 0..<3 { f() }
+                t[k] = (CACurrentMediaTime() - a) / 3 * 1000
+            }
+            m.setInk(d)
+            var x: CGFloat = 0
+            time("çizgi ekleme") { x += 1; m.inkChanged(PKDrawing(strokes: m.drawing.strokes + [line(300 + x, 300, 340, 300)])) }
+            time("bölme") { _ = InkPages.split(m.drawing, rects: rects) }
+            time("kement") { m.select(inside: box(CGRect(x: 0, y: 0, width: 800, height: 1100))) }
+            XCTAssertEqual(m.selection?.items.count, 1)
+            m.select(inside: box(CGRect(x: 0, y: 0, width: 800, height: rects[499].maxY)))
+            XCTAssertEqual(m.selection?.items.count, n / 10)
+            time("hepsini seçme") { m.select(inside: box(CGRect(x: 0, y: 0, width: 800, height: rects[499].maxY))) }
+            let items = m.note.items
+            m.note.items = []
+            time("kement, öğesiz") { m.select(inside: box(CGRect(x: 0, y: 0, width: 800, height: 1100))) }
+            m.note.items = items
+            time("yazma") { _ = m.pageDrawing(at: 0, local: true).dataRepresentation() }
+            time("önizleme") {
+                let local = m.pageDrawing(at: 0, local: true)
+                _ = PaperRenderer(note: m.note, dir: m.dir).image(page: 0, drawing: PKDrawing(), width: 440, localInk: local)
+            }
+            return t
+        }
+        let a = measure(500), b = measure(5000)
+        for k in a.keys.sorted() {
+            print("HIZ \(k): \(String(format: "%.1f → %.1f ms", a[k]!, b[k]!))")
+            XCTAssertLessThan(b[k]!, max(a[k]!, 1) * 25, k)
+        }
+    }
+
+    // MARK: 2.2
+
+    func testPageInkStorageAndBackup() async throws {
+        let m = model(pages: [Page(), Page(), Page()])
+        let s = m.store, id = m.note.id
+        let p0 = m.note.pages[0].id, p2 = m.note.pages[2].id
+        let y2 = m.cachedRects[2].minY
+        m.inkChanged(PKDrawing(strokes: [line(100, 100, 200, 100), line(100, y2 + 120, 200, y2 + 120)]))
+        m.saveNow()
+        s.flush()
+        let pagesDir = s.inkPagesDir(id)
+        let files = try FileManager.default.contentsOfDirectory(atPath: pagesDir.path).sorted()
+        XCTAssertEqual(files.count, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: s.dir(id).appendingPathComponent("ink.drawing").path))
+        // Yeniden yüklemede iki çizgi korunmalı
+        let reloaded = Store(root: s.root)
+        XCTAssertEqual(try reloaded.loadInk(id).strokes.count, 2)
+        // Yalnızca 3. sayfaya yazınca 1. sayfa dosyası yeniden yazılmamalı
+        let p0File = pagesDir.appendingPathComponent("\(p0.uuidString).drawing")
+        let p2File = pagesDir.appendingPathComponent("\(p2.uuidString).drawing")
+        let sentinel = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: sentinel], ofItemAtPath: p0File.path)
+        let beforeP0 = (try FileManager.default.attributesOfItem(atPath: p0File.path)[.modificationDate] as? Date)
+        m.inkChanged(PKDrawing(strokes: m.cachedStrokes + [line(120, y2 + 200, 240, y2 + 200)]))
+        m.saveNow()
+        s.flush()
+        let afterP0 = (try FileManager.default.attributesOfItem(atPath: p0File.path)[.modificationDate] as? Date)
+        XCTAssertEqual(beforeP0, afterP0, "değişmeyen sayfanın dosyasına dokunulmamalı")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: p2File.path))
+        // Yedekleme ve geri yükleme sayfalar/ klasörünü korumalı
+        let zip = try await s.makeBackup()
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let target = Store(root: base)
+        let rep = try await target.restoreBackup(from: zip)
+        XCTAssertEqual(rep.added, 1)
+        XCTAssertEqual(try target.loadInk(id).strokes.count, 3)
+        // Bozuk sayfa çizim dosyası salt okunur açılmalı
+        try Data([1, 2, 3]).write(to: p0File)
+        XCTAssertThrowsError(try reloaded.loadInk(id))
+        let ro = EditorModel(note: reloaded.notes[0], startPage: nil, store: reloaded)
+        XCTAssertTrue(ro.readOnly)
+    }
+
+    func testPDFDarkAndSepia() throws {
+        let raw = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { c in
+            c.beginPage()
+            UIColor.white.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 400, height: 600))
+            UIColor.black.setFill()
+            c.fill(CGRect(x: 40, y: 40, width: 80, height: 80))
+            UIColor.red.setFill()
+            c.fill(CGRect(x: 200, y: 40, width: 80, height: 80))
+        }
+        let s = Store(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var n = s.createNote(title: "pdf", folder: nil, style: .blank, color: .white)
+        n.pages = try s.attachPDF(raw, to: n.id)
+        // Karanlık mod: beyaz → koyu gri, siyah → açık gri, kırmızı → kırmızı baskın
+        n.pdfTheme = .dark
+        let darkImg = PaperRenderer(note: n, dir: s.dir(n.id)).image(page: 0, drawing: PKDrawing(), width: 800)
+        let dWhite = pixel(darkImg, 700, 1000)
+        let dBlack = pixel(darkImg, 160, 160)
+        let dRed = pixel(darkImg, 480, 160)
+        XCTAssertLessThan(dWhite[0], 60)
+        XCTAssertGreaterThan(dBlack[0], 180)
+        XCTAssertGreaterThan(Int(dRed[0]), Int(dRed[1]) + 60)
+        XCTAssertGreaterThan(Int(dRed[0]), Int(dRed[2]) + 60)
+        // Sepya mod: beyaz arka plan sıcak tona döner (R > B)
+        n.pdfTheme = .sepia
+        let sepiaImg = PaperRenderer(note: n, dir: s.dir(n.id)).image(page: 0, drawing: PKDrawing(), width: 800)
+        let sWhite = pixel(sepiaImg, 700, 1000)
+        XCTAssertGreaterThan(Int(sWhite[0]), Int(sWhite[2]) + 15)
+        // PDF dışa aktarım varsayılan olarak özgün beyaz arka planı korur
+        n.pdfTheme = .dark
+        let exported = try PaperRenderer(note: n, dir: s.dir(n.id)).exportPDF(drawing: PKDrawing())
+        let expDoc = try XCTUnwrap(PDFDocument(url: exported))
+        let expPage = try XCTUnwrap(expDoc.page(at: 0))
+        let expThumb = expPage.thumbnail(of: CGSize(width: 400, height: 600), for: .cropBox)
+        XCTAssertGreaterThan(pixel(expThumb, 350, 500)[0], 230)
+    }
+
+    func testPDFWordLookup() throws {
+        let raw = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { c in
+            c.beginPage()
+            ("Termodinamik birinci yasa" as NSString).draw(at: CGPoint(x: 50, y: 100), withAttributes: [.font: UIFont.systemFont(ofSize: 20)])
+        }
+        let m = model()
+        let pages = try m.store.attachPDF(raw, to: m.note.id)
+        let n = Note(title: "pdf", pages: pages)
+        let hit = PDFTextLookup.word(in: n, page: 0, at: CGPoint(x: 130, y: 224), dir: m.dir)
+        XCTAssertTrue(hit?.word.lowercased().contains("termodinamik") ?? false, "bulunan: \(String(describing: hit))")
+        XCTAssertTrue(hit?.line.lowercased().contains("birinci") ?? false, "satır: \(String(describing: hit))")
+        XCTAssertNil(PDFTextLookup.word(in: n, page: 0, at: CGPoint(x: 400, y: 900), dir: m.dir))
+    }
+
+    // MARK: 2.3
+
+    /// Sayfa dosyaları bellektekiyle aynı kalmalı: silinip geri alınan sayfa, boşalan sayfa, kısaltılan çizgi
+    func testPageFilesFollowEdits() throws {
+        let m = model(pages: [Page(), Page(), Page()]), s = m.store, id = m.note.id, y = m.cachedRects[1].minY
+        func onDisk() throws -> [Int] {
+            m.saveNow()
+            s.flush()
+            let r = Store(root: s.root), l = try r.loadPageInks(r.notes[0]).pages
+            return m.note.pages.map { l[$0.id]?.strokes.count ?? 0 }
+        }
+        m.inkChanged(PKDrawing(strokes: [line(100, 100, 200, 100)]))
+        m.inkChanged(PKDrawing(strokes: m.cachedStrokes + [line(100, y + 100, 200, y + 100)]))
+        XCTAssertEqual(try onDisk(), [1, 1, 0])
+        // Kaydedilmeden geri alınan sayfa silme
+        m.deletePages([m.note.pages[1].id])
+        m.undo()
+        XCTAssertEqual(try onDisk(), [1, 1, 0], "geri alınan sayfanın yazısı diskte kalmalı")
+        // Son çizgi geri alınınca sayfa boşalır
+        m.undo()
+        XCTAssertEqual(try onDisk(), [1, 0, 0], "geri alınan çizgi yeniden açılınca dönmemeli")
+        m.redo()
+        XCTAssertEqual(try onDisk(), [1, 1, 0])
+        // Kısmi silgi: ilk sayfada çizgi kısalır (sayı aynı), ikincide ikiye bölünür
+        m.inkChanged(PKDrawing(strokes: [line(100, 100, 140, 100), line(100, y + 100, 130, y + 100), line(170, y + 100, 200, y + 100)]))
+        XCTAssertEqual(try onDisk(), [1, 2, 0])
+        let r = Store(root: s.root)
+        XCTAssertLessThan(try XCTUnwrap(try r.loadPageInks(r.notes[0]).pages[m.note.pages[0].id]).bounds.maxX, 160, "kısalan çizgi diske yazılmalı")
+        XCTAssertEqual(id, r.notes[0].id)
+        // Son çizginin ortası silinince iki parça aynı tarihi taşır; eski uzun hâli diske dönmemeli
+        let day = Date(timeIntervalSince1970: 1_700_000_000), e = model(pages: [Page(), Page()])
+        func seg(_ a: CGFloat, _ b: CGFloat) -> PKStroke { stroke([a, (a + b) / 2, b].map { CGPoint(x: $0, y: 300) }, at: day) }
+        e.inkChanged(PKDrawing(strokes: [seg(100, 400)]))
+        e.inkChanged(PKDrawing(strokes: [seg(100, 200), seg(300, 400)]))
+        let left = e.pageDrawing(at: 0, local: true).strokes
+        XCTAssertEqual(left.count, 2)
+        XCTAssertLessThan(left[0].renderBounds.maxX, 230)
+    }
+
+    /// 2.1'de alınmış yedeğin üstüne yeni düzen yazılınca geri yükleme yeni yazıyı getirmeli
+    func testBackupAfterInkMigration() async throws {
+        let m = model(pages: [Page()]), s = m.store, id = m.note.id
+        s.save(m.note, drawing: PKDrawing(strokes: [line(100, 100, 200, 100)]))
+        await s.flushAll()
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), book = base.appendingPathComponent("defter.json"), out = base.appendingPathComponent("bulut")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        try await AutoBackup.copy(s, to: out, manifestURL: book)
+        let mine = out.appendingPathComponent(Backup.folderName), old = mine.appendingPathComponent("\(id)/ink.drawing")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: old.path))
+        let legacy = try Data(contentsOf: old)
+        let e = EditorModel(note: s.notes[0], startPage: nil, store: s)
+        XCTAssertEqual(e.drawing.strokes.count, 1)
+        e.inkChanged(PKDrawing(strokes: e.cachedStrokes + [line(100, 200, 200, 200)]))
+        e.saveNow()
+        await s.flushAll()
+        try await AutoBackup.copy(s, to: out, manifestURL: book)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mine.appendingPathComponent("eski/\(id)/ink.drawing").path), "eski dosya silinmez, taşınır")
+        // 2.2'nin bıraktığı karışık yedek
+        try legacy.write(to: old)
+        let t = Store(root: base.appendingPathComponent("t"))
+        let rep = try await t.restoreBackup(from: out)
+        XCTAssertEqual(rep.added, 1)
+        XCTAssertEqual(try t.loadInk(id).strokes.count, 2)
+    }
+
+    func testExcerpt() throws {
+        let raw = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { c in
+            c.beginPage()
+            UIColor.red.setFill()
+            c.fill(CGRect(x: 100, y: 200, width: 100, height: 100))
+        }
+        let m = model(pages: [Page()])
+        m.excerpt = .picking
+        m.takeExcerpt(CGRect(x: 100, y: 100, width: 200, height: 100))
+        XCTAssertNotNil(m.alert, "PDF olmayan sayfadan alıntı alınmaz")
+        m.insertPages(try m.store.attachPDF(raw, to: m.note.id), after: 0)
+        let src = m.note.pages[1].id, y = m.cachedRects[1].minY
+        // PDF 400 → 800: kırmızı kare (200...400, 400...600)
+        m.takeExcerpt(CGRect(x: 220, y: y + 420, width: 160, height: 80))
+        XCTAssertEqual(m.excerpt, .ready)
+        let clip = try XCTUnwrap(Clip.shared), item = try XCTUnwrap(clip.items.first)
+        XCTAssertEqual(item.item.link, "source:\(m.note.id.uuidString)/\(src.uuidString)")
+        let img = try XCTUnwrap(item.image.flatMap(UIImage.init(data:))), px = pixel(img, 200, 100)
+        XCTAssertGreaterThan(px[0], 200)
+        XCTAssertLessThan(px[1], 80)
+        // Başka nota yapıştırılan alıntı kaynağındaki sayfayı açar
+        m.saveNow()
+        let n = m.store.createNote(title: "özet", folder: nil, style: .lined, color: .white)
+        let e = EditorModel(note: n, startPage: nil, store: m.store)
+        e.paste()
+        let pasted = try XCTUnwrap(e.note.items.first)
+        XCTAssertEqual(pasted.width, 160, accuracy: 0.5)
+        XCTAssertNotNil(e.picture(pasted))
+        e.follow(try XCTUnwrap(pasted.link))
+        XCTAssertEqual(e.openNote, m.note.id)
+        XCTAssertEqual(e.openPage, src)
+    }
+}

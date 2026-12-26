@@ -1,0 +1,28 @@
+# GitHub'ın Mac sunucusunda imzasız .ipa üretir (Sideloadly ile imzalanıp kurulur).
+name: Derle
+on:
+  push:
+    branches: [main]
+    paths: ["FireCheck/**", "project.yml", ".github/workflows/build.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: Derle
+        run: |
+          set -o pipefail
+          xcodebuild -project FireCheck.xcodeproj -target FireCheck -configuration Release \
+            -sdk iphoneos SYMROOT="$PWD/build" CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            || { grep -E "error:" build.log | sort -u; tail -5 build.log; exit 1; }
+          grep -E "warning:" build.log | sort -u | head -30 || true
+      - run: |
+          mkdir Payload && cp -R build/Release-iphoneos/FireCheck.app Payload/
+          zip -qry FireCheck.ipa Payload && ls -la FireCheck.ipa
+      - uses: actions/upload-artifact@v4
+        with: {name: FireCheck-ipa, path: FireCheck.ipa}

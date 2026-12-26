@@ -1,0 +1,70 @@
+# XcodeGen proje tanımı — GitHub Actions bunu .xcodeproj'a çevirip derler.
+name: FireCheck
+options:
+  bundleIdPrefix: com.firecheck
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "2"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGN_IDENTITY: ""
+targets:
+  FireCheck:
+    type: application
+    platform: iOS
+    sources: [FireCheck]
+    settings:
+      base:
+        PRODUCT_NAME: FireCheck
+        TARGETED_DEVICE_FAMILY: "2"
+        PRODUCT_BUNDLE_IDENTIFIER: com.firecheck.notes
+        MARKETING_VERSION: "2.3"
+        CURRENT_PROJECT_VERSION: "5"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: FireCheck/Info.plist
+      properties:
+        CFBundleDisplayName: Fire Check
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleDevelopmentRegion: tr
+        CFBundleLocalizations: [tr]
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: "Ders ve toplantı sesini notunla birlikte kaydetmek için."
+        NSSpeechRecognitionUsageDescription: "Ses kayıtlarını yazıya dökmek için."
+        NSFaceIDUsageDescription: "Kilitli klasörleri açmak için."
+        NSCameraUsageDescription: "Kâğıt belgeleri tarayıp nota eklemek için."
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+  FireCheckTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{target: FireCheck}]
+    settings: {base: {GENERATE_INFOPLIST_FILE: "YES"}}
+  FireCheckUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{target: FireCheck}]
+    settings: {base: {GENERATE_INFOPLIST_FILE: "YES"}}
+schemes:
+  FireCheck:
+    build:
+      targets: {FireCheck: all, FireCheckTests: [test], FireCheckUITests: [test]}
+    test:
+      targets: [FireCheckTests, FireCheckUITests]
