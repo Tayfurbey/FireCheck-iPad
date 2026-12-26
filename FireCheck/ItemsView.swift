@@ -173,7 +173,7 @@ final class ItemView: UIView, UITextViewDelegate {
         let pinned = item.comment != nil
         handle.isHidden = !selected || pinned
         knob.isHidden = !selected || pinned
-        let paper = model.note.paperColor
+        let paper = model.note.itemPaper(on: item.pageID)
         if isText {
             if text.text != item.text { text.text = item.text }
             let a = PaperRenderer.attributes(item, paper)
@@ -341,7 +341,7 @@ final class ItemView: UIView, UITextViewDelegate {
             var live = item
             live.shape?.points = p
             live.width = b.width; live.height = b.height
-            let paper = m.note.paperColor, scale = m.note.scale(on: item.pageID), dir = m.dir
+            let paper = m.note.itemPaper(on: item.pageID), scale = m.note.scale(on: item.pageID), dir = m.dir
             shape.paint = { r, c in PaperRenderer.drawContent(live, in: r, paper: paper, scale: scale, dir: dir, ctx: c) }
         }
         setNeedsLayout()

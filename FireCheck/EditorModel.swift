@@ -222,7 +222,7 @@ final class EditorModel: ObservableObject {
             guard tools != oldValue else { return }
             if oldValue.kind != tools.kind, oldValue.kind != .eraser, oldValue.kind != .laser { previousTool = oldValue.kind }
             if tools.kind.isPen, tools.lastPen != tools.kind { tools.lastPen = tools.kind }
-            if mirrorLink == nil { tools.store() }
+            if !isMirror { tools.store() }
             if tools.kind != .text { selectedItem = nil }
             if tools.kind != .lasso { selection = nil }
             controller?.applyTool()
@@ -253,6 +253,8 @@ final class EditorModel: ObservableObject {
     let startPage: UUID?
     /// Yandaki salt okunur kopyada asıl notun değişikliklerini izler
     private var mirrorLink: AnyCancellable?
+    /// Kopyada seçilen araç kaydedilmez, yoksa sonraki notlar da o araçla açılır
+    private var isMirror = false
     var drawing = PKDrawing()
     private(set) var cachedRects: [CGRect] = []
     private var pageIndexMap: [UUID: Int] = [:]
@@ -308,6 +310,7 @@ final class EditorModel: ObservableObject {
         startPage = main.note.pages.indices.contains(main.currentPage) ? main.note.pages[main.currentPage].id : nil
         drawing = main.drawing
         readOnly = true
+        isMirror = true
         tools.kind = .hand
         rebuildStrokeIndex()
         pageInkVersion = main.pageInkVersion
@@ -413,6 +416,7 @@ final class EditorModel: ObservableObject {
         note.items = n.items
         note.tapes = n.tapes
         note.paperColor = n.paperColor
+        note.paperHex = n.paperHex
         note.pdfTheme = n.pdfTheme
         note.scale = n.scale
         let newIDs = Set(note.pages.map(\.id))
@@ -566,7 +570,7 @@ final class EditorModel: ObservableObject {
         changed(ink: true)
         // Son sayfaya yazılınca altına yeni sayfa ekle
         if grew, let last = note.pages.last, last.pdf == nil, !last.isBoard, writtenPage == note.pages.count - 1 {
-            note.pages.append(Page(style: last.style, aspect: last.aspect))
+            note.pages.append(last.following)
             refreshLayoutCache()
             pageStrokeIndices.append([])
             controller?.layoutPages()
@@ -651,15 +655,18 @@ final class EditorModel: ObservableObject {
     }
 
     func insertPages(_ pages: [Page], after index: Int) {
-        if note.paperColor.isDark, pages.contains(where: { $0.pdf != nil }) { note.paperColor = .white }
-        editPages { $0.insert(contentsOf: pages.map { ($0, PKDrawing()) }, at: min(index + 1, $0.count)) }
+        editPages {
+            // Geri alınınca koyu kâğıt da dönsün diye geçmişe kaydedildikten sonra
+            if pages.contains(where: { $0.pdf != nil }) { note.dropDarkPaper() }
+            $0.insert(contentsOf: pages.map { ($0, PKDrawing()) }, at: min(index + 1, $0.count))
+        }
         controller?.scroll(toPage: min(index + 1, note.pages.count - 1))
     }
 
-    func addPage(_ size: PageSize? = nil, style: PaperStyle? = nil) {
+    func addPage(_ size: PageSize? = nil, style: PaperKind? = nil, hex: String? = nil) {
         let cur = note.pages[min(currentPage, note.pages.count - 1)]
-        let st = style ?? (cur.pdf == nil ? cur.style : .lined)
-        insertPages([size?.page(st) ?? Page(style: st, aspect: cur.isBoard ? Layout.a4Aspect : cur.aspect)], after: currentPage)
+        let st = style ?? (cur.pdf == nil ? cur.kind.next : .lined), tint = style == nil ? cur.paperHex : hex
+        insertPages([size?.page(st, hex: tint) ?? Page(kind: st, aspect: cur.isBoard ? Layout.a4Aspect : cur.aspect, hex: tint)], after: currentPage)
     }
 
     func duplicatePages(_ ids: Set<UUID>) {
@@ -810,7 +817,7 @@ final class EditorModel: ObservableObject {
         checkpoint(ink: true)
         // Taşanlar yeni sayfada, çizgi aralığı bozulmadan en üstten başlar
         let limit = h - 6, over = dy > 0 && !page.isBoard ? boxes.filter { $0.maxY + d > limit && $0.maxY <= limit + 1 }.map { $0.minY + d }.min() : nil
-        let next = Page(style: page.pdf == nil ? page.style : .lined, aspect: page.pdf == nil ? page.aspect : Layout.a4Aspect)
+        let next = page.following
         let back = over.map { (($0 - 96) / 32).rounded(.down) * 32 } ?? 0
         func goes(_ b: CGRect) -> Bool { over != nil && b.maxY + d > limit && b.maxY <= limit + 1 }
         var moved: [PKStroke] = [], drop = Set<Int>()
@@ -860,11 +867,21 @@ final class EditorModel: ObservableObject {
         } catch { alert = error.localizedDescription }
     }
 
-    func setPaper(style: PaperStyle? = nil, color: PaperColor? = nil) {
+    /// `only` verilirse yalnızca o sayfa değişir; rengi de sayfaya yazılır
+    func setPaper(style: PaperKind? = nil, hex: String? = nil, size: PageSize? = nil, only: Int? = nil) {
         guard !readOnly else { return }
         checkpoint()
-        if let style { for i in note.pages.indices where note.pages[i].pdf == nil { note.pages[i].style = style } }
-        if let color { note.paperColor = color }
+        for i in note.pages.indices where note.pages[i].pdf == nil && (only == nil || only == i) {
+            if let style {
+                note.pages[i].kind = style
+                // Döndürülmüş boş sayfada tasarım yan gelmesin; ölçü varsa ölçeği sayfanın dönüşüne bağlıdır
+                let id = note.pages[i].id
+                if !note.items.contains(where: { $0.pageID == id && $0.shape?.kind.isMeasure == true }) { note.pages[i].turn = nil }
+            }
+            if let size, !note.pages[i].isBoard { note.pages[i].aspect = size.aspect }
+            if let hex { note.pages[i].paperHex = only == nil || Paper(hex: hex) == note.paper ? nil : hex }
+        }
+        if only == nil, let hex { note.setPaper(hex: hex) }
         controller?.reloadAll()
         changed()
     }

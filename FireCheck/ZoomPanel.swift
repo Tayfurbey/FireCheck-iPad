@@ -82,7 +82,7 @@ final class ZoomPanel: UIView, PKCanvasViewDelegate {
     private func newline() {
         let i = InkPages.pageIndex(y: box.midY, rects: model.cachedRects)
         box.origin.x = page.minX + 30
-        box.origin.y += model.note.pages[i].style == .narrow ? 24 : 32
+        box.origin.y += model.note.pages[i].pdf == nil ? model.note.pages[i].kind.row : 32
         show()
     }
 
@@ -116,8 +116,8 @@ final class ZoomPanel: UIView, PKCanvasViewDelegate {
             if let range = InkPages.pageRange(yMin: box.minY, yMax: box.maxY, rects: rects) {
                 for i in range where rects[i].intersects(box) {
                     let r = rects[i], p = note.pages[i]
-                    let paperColor = note.effectivePaperColor(for: p)
-                    let itemPaper: PaperColor = p.pdf == nil ? paperColor : (theme == .dark ? .dark : .white)
+                    let paperColor = note.paper(for: p)
+                    let itemPaper = note.itemPaper(for: p)
                     c.cgContext.saveGState()
                     c.cgContext.translateBy(x: r.minX, y: r.minY)
                     PaperRenderer.drawPaper(p, color: paperColor, pdfTheme: theme, dir: model.dir, in: c.cgContext)

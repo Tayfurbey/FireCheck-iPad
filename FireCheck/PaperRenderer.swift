@@ -76,7 +76,8 @@ struct PaperRenderer {
     }
 
     /// Sayfanın zemini, sol üst (0,0) olacak şekilde sayfa koordinatlarında
-    static func drawPaper(_ page: Page, color: PaperColor, pdfTheme: PDFTheme = .original, dir: URL, in ctx: CGContext) {
+    /// `lines` kapalıyken yazı çizgileri çizilmez, davet ve mektup süsleri kalır
+    static func drawPaper(_ page: Page, color: Paper, pdfTheme: PDFTheme = .original, lines: Bool = true, dir: URL, in ctx: CGContext) {
         let r = CGRect(x: 0, y: 0, width: page.w, height: page.height)
         if let ref = page.pdf {
             let url = dir.appendingPathComponent(ref.file)
@@ -178,6 +179,7 @@ struct PaperRenderer {
                 .foregroundColor: color.isDark ? UIColor(white: 1, alpha: 0.6) : UIColor(white: 0.3, alpha: 1)])
             UIGraphicsPopContext()
         }
+        guard page.template == nil || PaperKind(rawValue: page.template!) == nil else { drawTemplate(page, color, lines: lines, in: ctx); return }
         switch page.style {
         case .blank: break
         case .lined:
@@ -244,8 +246,11 @@ struct PaperRenderer {
             ctx.setLineWidth(0.8)
             ctx.strokePath()
         case .dotted:
-            for y in stride(from: CGFloat(25), to: r.maxY, by: 25) {
-                for x in stride(from: CGFloat(25), to: r.maxX, by: 25) {
+            // Geniş tahtada 36 bin nokta var; yalnızca çizilen karodakiler
+            let b = ctx.boundingBoxOfClipPath.intersection(r).insetBy(dx: -3, dy: -3)
+            guard !b.isNull else { break }
+            for y in stride(from: max(25, (b.minY / 25).rounded(.up) * 25), to: min(r.maxY, b.maxY), by: 25) {
+                for x in stride(from: max(25, (b.minX / 25).rounded(.up) * 25), to: min(r.maxX, b.maxX), by: 25) {
                     ctx.fillEllipse(in: CGRect(x: x - 1.3, y: y - 1.3, width: 2.6, height: 2.6))
                 }
             }
@@ -275,7 +280,7 @@ struct PaperRenderer {
         return UIFont(descriptor: d.withSymbolicTraits(t) ?? d, size: i.fontSize)
     }
 
-    static func attributes(_ i: Item, _ color: PaperColor) -> [NSAttributedString.Key: Any] {
+    static func attributes(_ i: Item, _ color: Paper) -> [NSAttributedString.Key: Any] {
         let p = NSMutableParagraphStyle()
         p.alignment = i.align == 1 ? .center : i.align == 2 ? .right : .left
         var a: [NSAttributedString.Key: Any] = [.font: font(i), .foregroundColor: textColor(i, color), .paragraphStyle: p]
@@ -284,10 +289,10 @@ struct PaperRenderer {
     }
 
     /// Koyu kâğıtta siyah metin görünmez; mürekkepte olduğu gibi beyaza çevrilir
-    static func textColor(_ i: Item, _ color: PaperColor) -> UIColor {
+    static func textColor(_ i: Item, _ color: Paper) -> UIColor {
         i.backHex == nil ? adapt(i.colorHex, color) : UIColor(hex: i.colorHex)
     }
-    static func adapt(_ hex: String, _ color: PaperColor) -> UIColor {
+    static func adapt(_ hex: String, _ color: Paper) -> UIColor {
         color.isDark && hex == "#1C1C1E" ? .white : UIColor(hex: hex)
     }
 
@@ -342,7 +347,7 @@ struct PaperRenderer {
     }
 
     /// Öğenin içeriğini verilen kutuya çizer (dönüş uygulanmadan)
-    static func drawContent(_ i: Item, in r: CGRect, paper: PaperColor, scale: MeasureScale?, dir: URL, ctx: CGContext) {
+    static func drawContent(_ i: Item, in r: CGRect, paper: Paper, scale: MeasureScale?, dir: URL, ctx: CGContext) {
         UIGraphicsPushContext(ctx)
         defer { UIGraphicsPopContext() }
         if let hex = i.backHex {
@@ -384,7 +389,7 @@ struct PaperRenderer {
         }
     }
 
-    static func drawItem(_ i: Item, paper: PaperColor, scale: MeasureScale?, dir: URL, ctx: CGContext) {
+    static func drawItem(_ i: Item, paper: Paper, scale: MeasureScale?, dir: URL, ctx: CGContext) {
         guard i.comment == nil else { return }
         ctx.saveGState()
         ctx.translateBy(x: i.frame.midX, y: i.frame.midY)
@@ -470,12 +475,12 @@ struct PaperRenderer {
     func draw(page i: Int, drawing: PKDrawing, inkScale: CGFloat, options: Options = Options(), localInk: PKDrawing? = nil, in ctx: CGContext) {
         let page = note.pages[i], origin = note.pageRects[i].origin
         let theme: PDFTheme = options.applyPDFTheme ? note.effectivePDFTheme : .original
-        let paperColor = options.applyPDFTheme ? note.effectivePaperColor(for: page) : note.paperColor
-        let itemPaper: PaperColor = page.pdf == nil ? paperColor : (theme == .dark ? .dark : .white)
-        let inkStyle: UIUserInterfaceStyle = options.applyPDFTheme ? note.inkStyle : (page.pdf == nil ? note.paperColor.inkStyle : .light)
-        if options.paper || page.pdf != nil { Self.drawPaper(page, color: paperColor, pdfTheme: theme, dir: dir, in: ctx) } else {
+        let paperColor = note.paper(for: page, themed: options.applyPDFTheme)
+        let itemPaper: Paper = page.pdf == nil ? paperColor : (theme == .dark ? .dark : .white)
+        let inkStyle: UIUserInterfaceStyle = options.applyPDFTheme ? note.inkStyle : (page.pdf == nil ? note.paper.inkStyle : .light)
+        if options.paper || page.pdf != nil || page.kind.isDesign { Self.drawPaper(page, color: paperColor, pdfTheme: theme, lines: options.paper, dir: dir, in: ctx) } else {
             var plain = page
-            plain.style = .blank
+            plain.kind = .blank
             Self.drawPaper(plain, color: paperColor.isDark ? paperColor : .white, pdfTheme: theme, dir: dir, in: ctx)
         }
         for item in note.items where item.pageID == page.id { Self.drawItem(item, paper: itemPaper, scale: note.scale(on: page.id), dir: dir, ctx: ctx) }

@@ -4,7 +4,10 @@ import SwiftUI
 /// Sağdan açılan içerik yöneticisi: sayfalar, yer imleri, PDF içindekiler, yorumlar ve not içi arama
 struct ContentPanel: View {
     @ObservedObject var model: EditorModel
+    /// Yanda açık not: sayfa kopyalanamaz, açık hâli kaydedilince kopya kaybolur
+    let other: UUID?
     @EnvironmentObject var store: Store
+    let templates: () -> Void
     let share: (Set<UUID>) -> Void
     let close: () -> Void
     @State private var tab = Tab.pages
@@ -53,7 +56,7 @@ struct ContentPanel: View {
             Button("Vazgeç", role: .cancel) {}
         } message: { Text("Üzerindeki yazılarla birlikte silinir. Geri al düğmesiyle geri getirebilirsin.") }
         .sheet(isPresented: $picking) {
-            NotePicker(title: "Hangi nota kopyalansın?", exclude: [model.note.id]) { n in
+            NotePicker(title: "Hangi nota kopyalansın?", exclude: Set([model.note.id, other].compactMap { $0 })) { n in
                 do { try store.copyPages(chosen, from: model.note, drawing: model.drawing, to: n.id); model.alert = "\(chosen.count) sayfa “\(n.title)” notunun sonuna kopyalandı." } catch { model.alert = "Kopyalanamadı: \(error.localizedDescription)" }
             }
         }
@@ -114,7 +117,7 @@ struct ContentPanel: View {
         } else if !model.readOnly, !model.note.isBoard {
             Menu {
                 ForEach(PageSize.allCases.filter { $0 != .board }) { s in Button(s.title) { model.addPage(s) } }
-                Section("Kâğıt") { ForEach(PaperStyle.allCases) { s in Button(s.title) { model.addPage(style: s) } } }
+                Section { Button(action: templates) { Label("Şablondan…", systemImage: "doc.text.image") } }
             } label: { Label("Sayfa ekle", systemImage: "plus").font(.headline).frame(maxWidth: .infinity) } primaryAction: { model.addPage() }
                 .buttonStyle(.borderedProminent).controlSize(.large).padding(14)
         }

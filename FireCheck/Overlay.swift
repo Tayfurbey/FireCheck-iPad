@@ -181,7 +181,7 @@ final class OverlayView: UIView {
         guard let model, model.tools.guides else { return .zero }
         let rects = model.note.pageRects, i = InkPages.pageIndex(y: r.midY, rects: rects), page = model.note.pages[i]
         let others = model.note.items.filter { $0.pageID == page.id && !ids.contains($0.id) && $0.comment == nil }.map { $0.frame.offsetBy(dx: 0, dy: rects[i].minY) }
-        let g = Guides.snap(r, to: others, page: rects[i], grid: page.pdf == nil && [.grid, .dotted, .millimeter].contains(page.style) ? 25 : nil, reach: 6 / zoom)
+        let g = Guides.snap(r, to: others, page: rects[i], grid: page.pdf == nil ? page.kind.grid : nil, reach: 6 / zoom)
         showGuides(g.lines)
         return g.shift
     }
@@ -281,7 +281,7 @@ final class OverlayView: UIView {
             path.lineDashPattern = nil
             path.lineWidth = spec.strokeWidth
             path.lineCap = .round
-            path.strokeColor = PaperRenderer.adapt(model.tools.color, model.note.paperColor).cgColor
+            path.strokeColor = PaperRenderer.adapt(model.tools.color, model.note.itemPaper(for: model.note.pages[min(InkPages.pageIndex(y: p.y, rects: model.cachedRects), model.note.pages.count - 1)])).cgColor
             path.path = PaperRenderer.shapePath(spec, in: box)
         case .laser:
             let m = CGMutablePath()

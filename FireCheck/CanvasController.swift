@@ -5,7 +5,7 @@ import SwiftUI
 /// Yakınlaştıkça keskin kalan, arka planda karo karo çizilen kâğıt katmanı
 final class PaperLayer: CATiledLayer {
     private let guardLock = NSLock()
-    private var spec: (Page, PaperColor, PDFTheme, URL)?
+    private var spec: (Page, Paper, PDFTheme, URL)?
 
     override init() {
         super.init()
@@ -22,7 +22,7 @@ final class PaperLayer: CATiledLayer {
 
     override class func fadeDuration() -> CFTimeInterval { 0 }
 
-    func show(_ page: Page, _ color: PaperColor, _ pdfTheme: PDFTheme, _ dir: URL) {
+    func show(_ page: Page, _ color: Paper, _ pdfTheme: PDFTheme, _ dir: URL) {
         guardLock.lock()
         let same = spec.map { $0.0 == page && $0.1 == color && $0.2 == pdfTheme } ?? false
         spec = (page, color, pdfTheme, dir)
@@ -182,7 +182,9 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         let w = view.bounds.width
-        guard w > 50, w != lastWidth else { return }
+        guard w > 50 else { return }
+        // Sekme çubuğu gizlenip gösterilince yalnızca üst boşluk değişir
+        guard w != lastWidth else { applyZoom(); return }
         let first = lastWidth == 0
         let topDoc = first ? 0 : (canvas.contentOffset.y + canvas.contentInset.top) / canvas.zoomScale
         lastWidth = w
@@ -293,7 +295,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
                 }()
                 v.backgroundColor = bg
                 if v.frame != r { v.frame = r; v.paper.setNeedsDisplay() }
-                v.paper.show(page, model.note.effectivePaperColor(for: page), theme, model.dir)
+                v.paper.show(page, model.note.paper(for: page), theme, model.dir)
             }
         }
         for (id, v) in papers where !keep.contains(id) {
@@ -353,7 +355,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         let t = model.tools, text = t.kind == .text, hand = t.kind == .hand, live = !model.replay && !model.readOnly
         if !text { items.endEditing(true) }
         canvas.tool = t.pkTool()
-        canvas.drawingPolicy = t.fingerDraws ? .anyInput : .pencilOnly
+        // .anyInput açıkken PencilKit kaydırmaya iki parmak ister; gezinirken ve salt okunurken tek parmak yetsin
+        canvas.drawingPolicy = t.fingerDraws && !hand && live ? .anyInput : .pencilOnly
         canvas.drawingGestureRecognizer.isEnabled = !text && !hand && !t.kind.isOverlay && live
         items.isUserInteractionEnabled = text && live
         draw.isEnabled = t.kind.isOverlay && !model.replay && (live || t.kind == .laser || t.kind == .lasso)
@@ -413,8 +416,9 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         case let .tape(id): model.toggleTape(id)
         case let .item(i):
             if i.comment != nil { model.editingComment = i.id } else if let l = i.link { model.follow(l) } else {
-                let f = model.docFrame(i)
-                items.toggleCheck(i.id, at: CGPoint(x: p.x - f.minX, y: p.y - f.minY))
+                // Dönmüş kutuda dokunuş, kutunun kendi eksenine çevrilir
+                let c = model.docCenter(i), q = CGPoint(x: p.x - c.x, y: p.y - c.y).applying(CGAffineTransform(rotationAngle: -i.angle))
+                items.toggleCheck(i.id, at: CGPoint(x: q.x + i.width / 2, y: q.y + i.height / 2))
             }
         case let .pdf(l): model.follow(l)
         case nil: zoomPanel?.move(to: p)

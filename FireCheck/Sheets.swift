@@ -8,7 +8,7 @@ import WebKit
 
 /// Düzenleyiciden açılan pencereler
 enum EditorSheet: Identifiable {
-    case graph(UUID?), web, stickers, crop(UUID), export, versions, recordings, notePicker(NotePick), cards
+    case graph(UUID?), web, stickers, crop(UUID), export, versions, recordings, notePicker(NotePick), cards, paper([PaperGallery.Scope])
     enum NotePick: Hashable { case switchTo, beside, link }
     var id: String { "\(self)" }
 }
@@ -317,6 +317,7 @@ struct ExportSheet: View {
                 if kind != 2 {
                     Picker("Kalite", selection: $quality) { Text("Küçük dosya").tag(1.5); Text("Normal").tag(3.0); Text("En iyi").tag(5.0) }
                     Toggle("Kâğıt çizgileri", isOn: $paper)
+                    if !paper { Text("Davet, mektup ve süslü kâğıtların süsleri yine de çıkar.").font(.footnote).foregroundStyle(.secondary) }
                     Toggle("Bantlar kapalı görünsün", isOn: $tapes)
                 } else { Text("Metin kutuları, PDF metni ve tanınan el yazısı düz metin olarak çıkar.").foregroundStyle(.secondary) }
             }

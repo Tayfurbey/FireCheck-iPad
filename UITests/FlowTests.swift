@@ -93,9 +93,12 @@ final class FlowTests: XCTestCase {
         sleep(1)
         shot("text-5-menu")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "menü klavye açmamalı")
-        if app.buttons["Kâğıt rengi"].exists { app.buttons["Kâğıt rengi"].tap(); sleep(1) }
-        if app.buttons["Koyu"].exists { app.buttons["Koyu"].tap() }
-        sleep(1)
+        app.buttons["Kâğıt ve renk"].tap()
+        XCTAssertTrue(app.buttons["paperColor-Koyu"].waitForExistence(timeout: 5))
+        app.buttons["Bütün not"].firstMatch.tap()
+        app.buttons["paperColor-Koyu"].tap()
+        app.buttons["sheetOK"].tap()
+        sleep(2)
         drag(0.2, 0.6, 0.6, 0.65)
         sleep(1)
         shot("text-6-dark")
@@ -179,6 +182,68 @@ final class FlowTests: XCTestCase {
         sleep(4)
         shot("files-6-share")
         XCUIDevice.shared.orientation = .portrait
+    }
+
+    /// Şablondan yeni not, sayfa ekleme ve renk
+    func testPaper() {
+        launch()
+        XCTAssertTrue(app.buttons["newNote"].waitForExistence(timeout: 20))
+        hit("newKind")
+        sleep(1)
+        app.buttons["Şablondan…"].tap()
+        XCTAssertTrue(app.buttons["paperCategory-Etkinlik"].waitForExistence(timeout: 5))
+        sleep(2)
+        shot("galeri-1-defter")
+        app.buttons["paperCategory-Etkinlik"].tap()
+        sleep(3)
+        app.buttons["paper-birthday"].tap()
+        sleep(1)
+        shot("galeri-2-etkinlik")
+        app.buttons["sheetOK"].tap()
+        XCTAssertTrue(app.buttons["tool-pen"].waitForExistence(timeout: 10))
+        drag(0.3, 0.6, 0.6, 0.62)
+        sleep(2)
+        shot("galeri-3-not")
+        // Açık notta yeni sayfa: mektup
+        hit("more")
+        sleep(1)
+        app.buttons["Kâğıt ve renk"].tap()
+        XCTAssertTrue(app.buttons["Yeni sayfa"].waitForExistence(timeout: 5))
+        app.buttons["Yeni sayfa"].tap()
+        app.buttons["paperCategory-Mektup"].tap()
+        sleep(3)
+        XCTAssertFalse(app.buttons["paperColor-Siyah"].isEnabled, "açık notta tek sayfa koyu olamaz")
+        app.buttons["paper-airmail"].tap()
+        app.buttons["paperColor-Nane"].tap()
+        sleep(1)
+        shot("galeri-4-mektup")
+        app.buttons["sheetOK"].tap()
+        sleep(3)
+        shot("galeri-5-sayfa")
+        app.buttons["pages"].tap()
+        sleep(3)
+        shot("galeri-6-panel")
+        app.buttons["closePages"].tap()
+        sleep(1)
+        app.buttons["undo"].tap()
+        sleep(1)
+        // Ayarlarda yeni notların kâğıdı
+        app.buttons["back"].tap()
+        sleep(2)
+        hit("drawer")
+        sleep(1)
+        hit("settings")
+        sleep(1)
+        any("defaultPaper").tap()
+        XCTAssertTrue(app.buttons["paperCategory-Süslü"].waitForExistence(timeout: 5))
+        app.buttons["paperCategory-Süslü"].tap()
+        sleep(3)
+        app.buttons["paper-night"].tap()
+        sleep(1)
+        shot("galeri-7-suslu")
+        app.buttons["sheetOK"].tap()
+        sleep(1)
+        shot("galeri-8-ayar")
     }
 
     /// Aynı PDF'in iki sayfası yan yana, sonra sekmeler
@@ -457,8 +522,12 @@ final class FlowTests: XCTestCase {
         sleep(4)
         for name in ["On My iPad", "Fire Check", "Deneme"] {
             let cell = app.cells.containing(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch, text = app.staticTexts[name].firstMatch
+            // Sistem penceresi geç yüklenebiliyor
+            for _ in 0..<10 where !cell.exists && !text.exists { sleep(1) }
             if cell.exists, cell.isHittable { cell.tap() } else if text.exists, text.isHittable { text.tap() }
             sleep(2)
+            // İlk dokunuş boşa gittiyse kenar çubuğu hâlâ "Recents"tedir
+            if name == "On My iPad", app.staticTexts["No Recents"].exists { text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(2) }
         }
         shot("folder-1-picker-\(Int(Date().timeIntervalSince1970) % 1000)")
         let open = app.buttons["Open"].firstMatch

@@ -120,8 +120,10 @@ enum PageSize: String, CaseIterable, Identifiable {
         case .square, .board: return 1
         }
     }
-    func page(_ style: PaperStyle) -> Page {
-        Page(style: style, aspect: aspect, width: self == .board ? Layout.boardWidth : nil)
+    func page(_ kind: PaperKind, hex: String? = nil) -> Page {
+        var p = Page(kind: kind, aspect: aspect, hex: hex)
+        if self == .board { p.width = Layout.boardWidth }
+        return p
     }
 }
 
@@ -132,6 +134,7 @@ struct PDFRef: Codable, Hashable {
 
 struct Page: Codable, Identifiable, Hashable {
     var id = UUID()
+    /// Eski sürümlerin de bildiği tür. Yeni kâğıtlar `template`'tedir; okurken ve yazarken `kind` kullanılır.
     var style: PaperStyle = .lined
     var pdf: PDFRef?
     /// yükseklik / genişlik
@@ -147,6 +150,10 @@ struct Page: Codable, Identifiable, Hashable {
     var pdfW: CGFloat { w / CGFloat(1 + (margin ?? 0)) }
     /// Sayfanın saat yönünde kaç çeyrek döndürüldüğü (nil = hiç). PDF dosyası değişmez, çizilirken döndürülür.
     var turn: Int?
+    /// 12 eski tür dışındaki kâğıdın adı (`PaperKind`)
+    var template: String?
+    /// Yalnızca bu sayfanın rengi (nil = notun rengi)
+    var paperHex: String?
     /// Sayfa genişliği hep aynı kaldığından kenar açmak ve döndürmek ölçeği değiştirir: bir birim, özgün sayfada kaç birimdi?
     var unitFactor: Double {
         let m = 1 + (margin ?? 0)
@@ -304,17 +311,14 @@ struct Note: Codable, Identifiable, Hashable {
     var snapPages: Bool?
     /// PDF sayfalarının okuma görünümü (nil = özgün)
     var pdfTheme: PDFTheme?
+    /// Hazır altı renk dışında seçilen kâğıt rengi
+    var paperHex: String?
 
     var isBoard: Bool { pages.first?.isBoard ?? false }
     var hasPDF: Bool { pages.contains { $0.pdf != nil } }
     var effectivePDFTheme: PDFTheme { pdfTheme ?? .original }
     /// PencilKit koyu görünümde siyah mürekkebi beyaza çevirir; PDF karanlık modda da aynı davranış kullanılır.
-    var inkStyle: UIUserInterfaceStyle { (hasPDF ? pdfTheme == .dark : paperColor.isDark) ? .dark : .light }
-
-    func effectivePaperColor(for page: Page) -> PaperColor {
-        if page.pdf == nil, hasPDF, pdfTheme == .dark { return paperColor.isDark ? paperColor : .dark }
-        return paperColor
-    }
+    var inkStyle: UIUserInterfaceStyle { (hasPDF ? pdfTheme == .dark : paper.isDark) ? .dark : .light }
 
     func pageBackground(for page: Page) -> UIColor {
         if page.pdf != nil {
@@ -324,7 +328,7 @@ struct Note: Codable, Identifiable, Hashable {
             case .original: return .white
             }
         }
-        return effectivePaperColor(for: page).background
+        return paper(for: page).background
     }
 
     /// Sayfaların belge koordinatlarındaki dikdörtgenleri

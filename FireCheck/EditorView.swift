@@ -125,7 +125,11 @@ struct EditorHost: View {
         guard id == notes.first?.id else { tabs.removeAll { $0 == id }; return }
         // Açık sekme kapanınca komşusuna geçilir
         let list = visible.map(\.id), i = list.firstIndex(of: id) ?? 0
-        guard let next = (list[(i + 1)...] + list[..<i].reversed()).first(where: { !shown($0) }) else { return }
+        guard let next = (list[(i + 1)...] + list[..<i].reversed()).first(where: { !shown($0) }) else {
+            // Geriye yalnızca yandaki not kaldı: o tek başına kalır
+            if notes.count > 1 { notes.removeAll { $0.id == id }; tabs.removeAll { $0 == id } }
+            return
+        }
         closing = id
         show(next)
     }
@@ -140,11 +144,13 @@ private struct FocusKey: PreferenceKey {
 /// Aynı notun başka bir sayfası, yalnızca okumak için. Asıl taraftaki yazılar kısa bir gecikmeyle burada da görünür.
 private struct ReferencePane: View {
     @StateObject private var model: EditorModel
+    private let main: EditorModel
     let onGo: (Int) -> Void
     let onClose: () -> Void
 
     init(main: EditorModel, onGo: @escaping (Int) -> Void, onClose: @escaping () -> Void) {
         _model = StateObject(wrappedValue: EditorModel(mirroring: main))
+        self.main = main
         self.onGo = onGo
         self.onClose = onClose
     }
@@ -164,6 +170,16 @@ private struct ReferencePane: View {
             .modifier(Floating())
             .padding(.top, 4)
         }
+        // Bağlantı, yorum ve sözlük pencerelerini asıl taraf açar
+        .onChange(of: model.openNote) { id in
+            guard let id else { return }
+            main.openPage = model.openPage
+            main.openNote = id
+            model.openNote = nil
+            model.openPage = nil
+        }
+        .onChange(of: model.editingComment) { id in if let id { main.editingComment = id; model.editingComment = nil } }
+        .onChange(of: model.lookup) { r in if let r { main.lookup = r; model.lookup = nil } }
     }
 }
 
@@ -237,7 +253,7 @@ struct EditorView: View {
                 .ignoresSafeArea(.keyboard)
                 if showPages {
                     Color.black.opacity(0.08).ignoresSafeArea().onTapGesture { showPages = false }
-                    ContentPanel(model: model) { ids in
+                    ContentPanel(model: model, other: other, templates: { sheet = .paper([.new]) }) { ids in
                         let pages = model.note.pages.indices.filter { ids.contains(model.note.pages[$0].id) }
                         export(0, PaperRenderer.Options(pages: pages))
                     } close: { showPages = false }
@@ -322,6 +338,7 @@ struct EditorView: View {
         case .versions: VersionsSheet(list: store.versions(model.note.id)) { model.restoreVersion($0) }
         case .recordings: RecordingsSheet(model: model)
         case .cards: CardsFromNote(model: model)
+        case let .paper(scopes): paperSheet(scopes)
         case let .notePicker(why):
             NotePicker(title: why == .link ? "Bağlanacak not" : why == .beside ? "Yanda aç" : "Yeni sekme", exclude: Set([model.note.id, other].compactMap { $0 })) { n in
                 if why == .link { model.edit(model.selectedItem) { $0.link = "note:\(n.id.uuidString)" } } else { open(n.id, beside: why == .beside) }
@@ -420,7 +437,7 @@ struct EditorView: View {
                     Label(on ? "Bu sayfanın yer imini kaldır" : "Bu sayfaya yer imi", systemImage: on ? "bookmark.slash" : "bookmark")
                 }
             }
-            paperPickers
+            Button { sheet = .paper(paperScopes) } label: { Label("Kâğıt ve renk", systemImage: "doc.plaintext") }
             if model.note.hasPDF, model.note.pages.indices.contains(model.currentPage) {
                 Picker(selection: Binding(get: { model.note.effectivePDFTheme }, set: { model.setPDFTheme($0) })) {
                     ForEach(PDFTheme.allCases) { Text($0.title).tag($0) }
@@ -463,15 +480,26 @@ struct EditorView: View {
             .accessibilityLabel("Not seçenekleri").accessibilityIdentifier("more")
     }
 
-    @ViewBuilder private var paperPickers: some View {
-        Picker(selection: Binding(get: { model.note.pages.first { $0.pdf == nil }?.style ?? .blank }, set: { model.setPaper(style: $0) })) {
-            ForEach(PaperStyle.allCases) { Text($0.title).tag($0) }
-        } label: { Label("Kâğıt", systemImage: "doc.plaintext") }
-            .pickerStyle(.menu)
-        Picker(selection: Binding(get: { model.note.paperColor }, set: { model.setPaper(color: $0) })) {
-            ForEach(PaperColor.allCases.filter { !$0.isDark || !model.note.hasPDF }) { Text($0.title).tag($0) }
-        } label: { Label("Kâğıt rengi", systemImage: "circle.lefthalf.filled") }
-            .pickerStyle(.menu)
+    private func paperSheet(_ scopes: [PaperGallery.Scope]) -> some View {
+        let page = model.note.pages[min(model.currentPage, model.note.pages.count - 1)], whole = scopes.first == .note
+        let kind = page.pdf == nil ? page.kind : PaperKind.lined
+        return PaperGallery(scopes: scopes, kind: kind, hex: whole ? model.note.paper.hex : model.note.paper(for: page, themed: false).hex,
+                            size: PageSize.allCases.first { $0 != .board && abs($0.aspect - page.aspect) < 0.01 } ?? .a4,
+                            board: model.note.isBoard, dark: model.note.paper.isDark, hasPDF: model.note.hasPDF, sizing: model.isFresh || scopes == [.new]) { p in
+            switch p.scope {
+            case .page: model.setPaper(style: p.kind, hex: p.hex, only: model.currentPage)
+            case .new: model.addPage(scopes == [.new] ? p.size : nil, style: p.kind, hex: p.hex == model.note.paper.hex ? nil : p.hex)
+            default: model.setPaper(style: p.kind, hex: p.hex, size: model.isFresh ? p.size : nil)
+            }
+        }
+    }
+
+    /// Açık notta kâğıdın uygulanabileceği yerler; PDF sayfasının kâğıdı değişmez
+    private var paperScopes: [PaperGallery.Scope] {
+        if model.note.isBoard { return [.note] }
+        guard model.note.pages.indices.contains(model.currentPage) else { return [.note] }
+        if model.note.pages[model.currentPage].pdf != nil { return [.new, .note] }
+        return model.isFresh ? [.note] : [.page, .note, .new]
     }
 
     /// Boş notun altındaki hızlı başlangıç satırı
@@ -483,20 +511,15 @@ struct EditorView: View {
             Divider().frame(height: 26)
             start("İçe aktar", "square.and.arrow.down") { importer = .pdf }
             if VNDocumentCameraViewController.isSupported { start("Tara", "doc.viewfinder") { showScan = true } }
-            Menu {
-                paperPickers
-                if !model.note.isBoard {
-                    Menu("Sayfa boyutu") { ForEach(PageSize.allCases.filter { $0 != .board }) { z in Button(z.title) { model.editPages { $0[0].page.aspect = z.aspect } } } }
-                }
-            } label: { Label("Şablonlar", systemImage: "doc.text.image") }
+            start("Şablonlar", "doc.text.image") { sheet = .paper([.note]) }.accessibilityIdentifier("templates")
         }
         .font(.system(size: 16, weight: .semibold))
         .foregroundStyle(slate)
         .tint(slate)
         .lineLimit(1)
         .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(Color(model.note.paperColor.background).opacity(0.9), in: Capsule())
-        .environment(\.colorScheme, model.note.paperColor.isDark ? .dark : .light)
+        .background(Color(model.note.paper.background).opacity(0.9), in: Capsule())
+        .environment(\.colorScheme, model.note.paper.isDark ? .dark : .light)
     }
 
     private func start(_ t: String, _ icon: String, _ act: @escaping () -> Void) -> some View {
@@ -614,7 +637,7 @@ struct PageThumb: View {
 
     private var key: String {
         let itemCount = model.note.items.filter { $0.pageID == page.id }.count
-        return "\(page.id)-\(page.margin ?? 0)-\(page.turn ?? 0)-\(model.pageInkVersion[page.id, default: 0])-\(itemCount)-\(model.note.effectivePDFTheme.rawValue)-\(model.note.paperColor.rawValue)"
+        return "\(page.id)-\(page.margin ?? 0)-\(page.turn ?? 0)-\(model.pageInkVersion[page.id, default: 0])-\(itemCount)-\(model.note.effectivePDFTheme.rawValue)-\(model.note.paper(for: page).hex)-\(page.kind.rawValue)-\(page.aspect)"
     }
 
     var body: some View {

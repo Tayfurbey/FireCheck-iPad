@@ -42,6 +42,11 @@ extension EditorModel {
         }
         return ids
     }
+    /// Öğenin belge koordinatlarındaki merkezi (dönmüşken de aynı)
+    func docCenter(_ i: Item) -> CGPoint {
+        let o = origin(i.pageID)
+        return CGPoint(x: i.frame.midX + o.x, y: i.frame.midY + o.y)
+    }
     /// Dönmüş öğenin belge koordinatlarındaki sınır kutusu
     func docFrame(_ i: Item) -> CGRect {
         let o = origin(i.pageID), f = i.frame.offsetBy(dx: o.x, dy: o.y)
@@ -401,11 +406,11 @@ extension EditorModel {
         f.opaque = paper
         let inkStyle = note.inkStyle
         return UIGraphicsImageRenderer(size: b.size, format: f).image { c in
-            if paper { (note.hasPDF && note.effectivePDFTheme == .dark ? UIColor(hex: "#1C1C1E") : note.paperColor.background).setFill(); c.fill(CGRect(origin: .zero, size: b.size)) }
+            if paper { note.pageBackground(for: note.pages[min(InkPages.pageIndex(y: b.midY, rects: cachedRects), note.pages.count - 1)]).setFill(); c.fill(CGRect(origin: .zero, size: b.size)) }
             c.cgContext.translateBy(x: -b.minX, y: -b.minY)
             for i in note.items where s.items.contains(i.id) {
                 let o = origin(i.pageID)
-                let p = note.pages.first { $0.id == i.pageID }.map { note.effectivePaperColor(for: $0) } ?? note.paperColor
+                let p = note.itemPaper(on: i.pageID)
                 c.cgContext.saveGState()
                 c.cgContext.translateBy(x: o.x, y: o.y)
                 PaperRenderer.drawItem(i, paper: p, scale: note.scale(on: i.pageID), dir: dir, ctx: c.cgContext)

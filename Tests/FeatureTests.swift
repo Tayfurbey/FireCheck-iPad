@@ -796,6 +796,141 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(try d.loadInk(m.note.id).strokes.count, 1)
     }
 
+    // MARK: 2.6
+
+    /// Bütün kâğıtlar kendi renginde (paper-1…), sonra yatay, kare, koyu ve özel renkte; gözle bakmak için
+    func testPaperSheets() {
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        func sheet(_ name: String, _ list: [(PaperKind, String, Double)], across: Int, width: CGFloat) {
+            let tall = (list.map { CGFloat($0.2) }.max() ?? 1) * width + 34
+            let size = CGSize(width: CGFloat(across) * (width + 10) + 10, height: CGFloat((list.count + across - 1) / across) * tall + 10)
+            let img = UIGraphicsImageRenderer(size: size, format: f).image { c in
+                UIColor.gray.setFill(); c.fill(CGRect(origin: .zero, size: size))
+                for (i, (k, hex, a)) in list.enumerated() {
+                    let p = CGPoint(x: 10 + CGFloat(i % across) * (width + 10), y: 10 + CGFloat(i / across) * tall)
+                    PaperPreview.draw(k, hex, a, width: width).draw(at: p)
+                    ("\(k.title)  \(hex)" as NSString).draw(at: CGPoint(x: p.x + 4, y: p.y + CGFloat(a) * width + 4), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 17), .foregroundColor: UIColor.white])
+                }
+            }
+            try? img.pngData()?.write(to: URL(fileURLWithPath: "/tmp/shots/\(name).png"))
+        }
+        let all = PaperKind.allCases, a4 = Layout.a4Aspect
+        for (n, i) in stride(from: 0, to: all.count, by: 8).enumerated() {
+            sheet("paper-\(n + 1)", all[i..<min(all.count, i + 8)].map { ($0, $0.tint ?? "#FFFFFF", a4) }, across: 4, width: 440)
+        }
+        let drawn = all.filter { $0.category != .notebook && $0.category != .technical }
+        sheet("paper-yatay", drawn.map { ($0, $0.tint ?? "#FFFFFF", 210.0 / 297.0) }, across: 5, width: 380)
+        sheet("paper-kare", all.filter(\.isDesign).map { ($0, $0.tint ?? "#FFFFFF", 1) }, across: 6, width: 310)
+        let hues = ["#1E1F24", "#4A1F2B", "#D9BC92", "#E5342B", "#7C7C7C"]
+        sheet("paper-renk", all.enumerated().map { ($0.element, hues[$0.offset % 5], a4) }, across: 9, width: 215)
+    }
+
+    /// Her kâğıt her boyutta boş kâğıttan farklı çizilmeli
+    func testEveryPaperDraws() throws {
+        XCTAssertEqual(Set(PaperKind.allCases.map(\.title)).count, PaperKind.allCases.count)
+        for s in PaperStyle.allCases { XCTAssertNotNil(PaperKind(rawValue: s.rawValue)) }
+        for a in [Layout.a4Aspect, 210.0 / 297.0, 1] {
+            let blank = PaperPreview.draw(.blank, "#FFFFFF", a, width: 120).pngData()
+            for k in PaperKind.allCases where k != .blank { XCTAssertNotEqual(PaperPreview.draw(k, "#FFFFFF", a, width: 120).pngData(), blank, "\(k.rawValue) \(a)") }
+        }
+        for k in PaperKind.allCases { if let t = k.tint { XCTAssertNotNil(Paper(hex: t), k.rawValue) } }
+        // Geniş tahtada karo karo çizim donmamalı
+        let t0 = Date()
+        for k in PaperKind.allCases where k.fitsBoard {
+            let p = PageSize.board.page(k), g = UIGraphicsImageRendererFormat()
+            g.scale = 1
+            _ = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 512), format: g).image { c in
+                c.cgContext.clip(to: CGRect(x: 0, y: 0, width: 512, height: 512))
+                c.cgContext.translateBy(x: -2000, y: -2000)
+                PaperRenderer.drawPaper(p, color: .white, dir: FileManager.default.temporaryDirectory, in: c.cgContext)
+            }
+        }
+        print("HIZ tahta karoları \(Date().timeIntervalSince(t0))")
+    }
+
+    /// Karolar hâlinde çizilen süs, tek parça çizilenle aynı olmalı
+    func testPaperTilesMatch() {
+        let f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        for k in [PaperKind.party, .stars, .hex, .night, .parchment, .dotted, .plusGrid] {
+            let p = Page(kind: k, aspect: 1)
+            func render(_ tiles: Bool) -> [UInt8] {
+                let img = UIGraphicsImageRenderer(size: CGSize(width: 800, height: 800), format: f).image { c in
+                    for i in 0..<(tiles ? 4 : 1) {
+                        c.cgContext.saveGState()
+                        if tiles { c.cgContext.clip(to: CGRect(x: i % 2 * 400, y: i / 2 * 400, width: 400, height: 400)) }
+                        PaperRenderer.drawPaper(p, color: .white, dir: FileManager.default.temporaryDirectory, in: c.cgContext)
+                        c.cgContext.restoreGState()
+                    }
+                }
+                return [UInt8](img.cgImage!.dataProvider!.data! as Data)
+            }
+            let a = render(false), b = render(true)
+            let off = zip(a, b).filter { abs(Int($0) - Int($1)) > 24 }.count
+            XCTAssertLessThan(off, a.count / 2000, "\(k.rawValue) karoda farklı")
+        }
+    }
+
+    func testCustomPaperColor() throws {
+        XCTAssertNil(Paper(hex: "kırmızı"))
+        XCTAssertNil(Paper(hex: nil))
+        XCTAssertEqual(Paper(hex: "#FFFFFF"), .white)
+        for c in PaperColor.allCases { XCTAssertEqual(Paper(hex: c.background.hex)?.isDark, c.isDark, c.rawValue) }
+        XCTAssertEqual(Paper(hex: "#4A1F2B")?.isDark, true)
+        XCTAssertEqual(Paper(hex: "#D9BC92")?.isDark, false)
+        for h in ["#7C7C7C", "#E5342B", "#00FF00", "#101010", "#F0F0F0"] { let p = Paper(hex: h)!; XCTAssertGreaterThan(p.label.contrast(p.background), 2.5, h) }
+
+        let m = model(pages: [Page(), Page()]), s = m.store
+        m.setPaper(style: .birthday, hex: "#4A1F2B")
+        XCTAssertEqual(m.note.pages.map(\.kind), [.birthday, .birthday])
+        XCTAssertEqual(m.note.pages[0].style, .blank)
+        XCTAssertEqual(m.note.paper.hex, "#4A1F2B")
+        XCTAssertEqual(m.note.inkStyle, .dark)
+        // Tek sayfa: koyu notta açık renk uygulanmaz, koyu uygulanır
+        m.setPaper(style: .letter, hex: "#FFF1F3", only: 1)
+        XCTAssertEqual(m.note.paper(for: m.note.pages[1]).hex, "#4A1F2B")
+        m.setPaper(style: .letter, hex: "#1E3A32", only: 1)
+        XCTAssertEqual(m.note.paper(for: m.note.pages[1]).hex, "#1E3A32")
+        XCTAssertEqual(m.note.pages[0].kind, .birthday)
+        m.undo(); m.undo()
+        XCTAssertEqual(m.note.pages[1].kind, .birthday)
+        m.undo()
+        XCTAssertNil(m.note.paperHex)
+        XCTAssertEqual(m.note.paper, .white)
+        m.redo()
+        m.saveNow(); s.flush()
+        let n = Store(root: s.root).notes[0]
+        XCTAssertEqual(n.paper.hex, "#4A1F2B")
+        XCTAssertEqual(n.pages[0].kind, .birthday)
+        // Hazır renge dönünce serbest renk kalmaz
+        m.setPaper(hex: PaperColor.cream.background.hex)
+        XCTAssertEqual(m.note.paperColor, .cream)
+        XCTAssertNil(m.note.paperHex)
+        // Davetin altına eklenen sayfa boş gelir, mektubunki mektup
+        XCTAssertEqual(m.note.pages[0].following.kind, .blank)
+        XCTAssertEqual(Page(kind: .airmail, aspect: 1).following.kind, .airmail)
+
+        // Koyu nota PDF gelince kâğıt açılır, geri alınca koyu döner
+        m.setPaper(hex: "#1E3A32")
+        let raw = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 400, height: 600)).pdfData { $0.beginPage() }
+        m.insertPages(try s.attachPDF(raw, to: m.note.id), after: 0)
+        XCTAssertFalse(m.note.paper.isDark)
+        m.undo()
+        XCTAssertEqual(m.note.paper.hex, "#1E3A32")
+    }
+
+    /// Bilinmeyen kâğıt adı (daha yeni sürümden) notu bozmaz ve kaydedince kaybolmaz
+    func testUnknownPaperSurvives() throws {
+        var p = Page()
+        p.template = "gelecekten"
+        p.paperHex = "bozuk"
+        let n = Note(title: "x", pages: [p]), d = try JSONEncoder().encode(n), r = try JSONDecoder().decode(Note.self, from: d)
+        XCTAssertEqual(r.pages[0].template, "gelecekten")
+        XCTAssertEqual(r.pages[0].kind, .lined)
+        XCTAssertEqual(r.paper(for: r.pages[0]), .white)
+    }
+
     // MARK: 2.5
 
     func testTurnPage() throws {

@@ -51,10 +51,15 @@ final class Store: ObservableObject {
         io.sync {} // bekleyen yazmalar bitsin
         loaded = false
         let dec = JSONDecoder()
-        if let d = try? Data(contentsOf: foldersURL) {
-            if let f = try? dec.decode([Folder].self, from: d) { folders = f }
+        // Okunamayan listenin üstüne yazılmasın diye dosya kenara alınır
+        func list<T: Decodable>(_ u: URL) -> T? {
+            guard let d = try? Data(contentsOf: u) else { return nil }
+            if let v = try? dec.decode(T.self, from: d) { return v }
+            try? FileManager.default.moveItem(at: u, to: u.appendingPathExtension("bozuk-\(Int(Date().timeIntervalSince1970))"))
+            return nil
         }
-        if let d = try? Data(contentsOf: root.appendingPathComponent("kartlar.json")), let k = try? dec.decode([Deck].self, from: d) { decks = k }
+        if let f: [Folder] = list(foldersURL) { folders = f }
+        if let k: [Deck] = list(root.appendingPathComponent("kartlar.json")) { decks = k }
         var found: [Note] = [], bad = 0
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
         for u in dirs where UUID(uuidString: u.lastPathComponent) != nil {
@@ -200,8 +205,9 @@ final class Store: ObservableObject {
         save(n, touch: false)
     }
 
-    func createNote(title: String, folder: UUID?, style: PaperStyle, color: PaperColor, size: PageSize = .a4) -> Note {
-        let n = Note(title: title, folderID: folder, paperColor: color, pages: [size.page(style)])
+    func createNote(title: String, folder: UUID?, style: PaperKind, color: PaperColor, hex: String? = nil, size: PageSize = .a4) -> Note {
+        var n = Note(title: title, folderID: folder, paperColor: color, pages: [size.page(style)])
+        if let hex { n.setPaper(hex: hex) }
         save(n)
         refreshThumb(n, drawing: PKDrawing())
         return n
@@ -345,7 +351,7 @@ final class Store: ObservableObject {
             let to = dir(target).appendingPathComponent(f)
             if !FileManager.default.fileExists(atPath: to.path) { try FileManager.default.copyItem(at: dir(src.id).appendingPathComponent(f), to: to) }
         }
-        if n.hasPDF, n.paperColor.isDark { n.paperColor = .white }
+        if n.hasPDF { n.dropDarkPaper() }
         save(n, drawing: InkPages.join(parts, rects: n.pageRects))
         mergeSearch(target) { $0.merge(texts) { $1 } }
     }

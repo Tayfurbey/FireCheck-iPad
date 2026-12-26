@@ -54,8 +54,11 @@ struct LibraryView: View {
     @State private var wasInBackground = false
     @AppStorage("sort") private var sort: SortMode = .modified
     @AppStorage("asList") private var asList = false
-    @AppStorage("paper") private var paper: PaperStyle = .lined
+    @AppStorage("paper") private var paper: PaperKind = .lined
     @AppStorage("paperColor") private var paperColor: PaperColor = .white
+    @AppStorage("paperHex") private var paperHex = ""
+    @State private var templates = false
+    @State private var picked: PaperGallery.Pick?
 
     static let folderColors = ["#1F6FEB", "#12A06E", "#C2185B", "#E8552B", "#7A3FF2", "#C98A04", "#0F766E", "#4B5563"]
 
@@ -83,6 +86,10 @@ struct LibraryView: View {
         }
         .sheet(isPresented: $decks) { DecksView().environmentObject(store) }
         .preferredColorScheme(theme == 1 ? .light : theme == 2 ? .dark : nil)
+        // Not, pencere kapandıktan sonra açılır; ikisi aynı anda sunulamaz
+        .sheet(isPresented: $templates, onDismiss: { if let p = picked { picked = nil; create(p.size, p) } }) {
+            PaperGallery(scopes: [.create], kind: paper, hex: paperHex.isEmpty ? paperColor.background.hex : paperHex, sizing: true) { picked = $0 }
+        }
         .sheet(isPresented: $settings) { SettingsView().environmentObject(store) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .plainText, UTType(filenameExtension: "md") ?? .plainText], allowsMultipleSelection: true) { r in
             guard case let .success(urls) = r else { return }
@@ -291,6 +298,7 @@ struct LibraryView: View {
                     } label: { Image(systemName: "ellipsis.circle").font(.system(size: 22)).frame(width: 40, height: 40) }
                         .tint(slate).accessibilityLabel("Görünüm ve sıralama").accessibilityIdentifier("libraryMenu")
                     Menu {
+                        Button { templates = true } label: { Label("Şablondan…", systemImage: "doc.text.image") }.accessibilityIdentifier("newFromTemplate")
                         ForEach(PageSize.allCases) { s in Button { create(s) } label: { Label(s.title, systemImage: s == .board ? "rectangle.dashed" : s == .square ? "square" : s.aspect > 1 ? "rectangle.portrait" : "rectangle") } }
                     } label: { Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold)).frame(width: 34, height: 40) }
                         .tint(slate).accessibilityLabel("Yeni not türü").accessibilityIdentifier("newKind")
@@ -375,11 +383,11 @@ struct LibraryView: View {
         selecting = false
     }
 
-    private func create(_ size: PageSize = .a4) {
+    private func create(_ size: PageSize = .a4, _ pick: PaperGallery.Pick? = nil) {
         let f = DateFormatter()
         f.locale = Locale(identifier: "tr_TR")
         f.dateFormat = "d MMMM HH.mm"
-        open = OpenNote(note: store.createNote(title: "Not \(f.string(from: Date()))", folder: currentFolder, style: size == .board ? .dotted : paper, color: paperColor, size: size))
+        open = OpenNote(note: store.createNote(title: "Not \(f.string(from: Date()))", folder: currentFolder, style: pick?.kind ?? (size == .board ? .dotted : paper), color: paperColor, hex: pick?.hex ?? (paperHex.isEmpty ? nil : paperHex), size: size))
     }
 
     @ViewBuilder private func menu(_ n: Note) -> some View {
@@ -412,8 +420,10 @@ struct LibraryView: View {
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("paper") private var paper: PaperStyle = .lined
+    @AppStorage("paper") private var paper: PaperKind = .lined
     @AppStorage("paperColor") private var paperColor: PaperColor = .white
+    @AppStorage("paperHex") private var paperHex = ""
+    @State private var templates = false
     @AppStorage("theme") private var theme = 0
     @State private var tools = ToolSettings.load()
     @State private var share: ShareFile?
@@ -422,8 +432,17 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("Yeni notlar") {
-                    Picker("Kâğıt", selection: $paper) { ForEach(PaperStyle.allCases) { Text($0.title).tag($0) } }
-                    Picker("Kâğıt rengi", selection: $paperColor) { ForEach(PaperColor.allCases) { Text($0.title).tag($0) } }
+                    Button { templates = true } label: {
+                        HStack(spacing: 12) {
+                            Text("Kâğıt").foregroundStyle(Color.primary)
+                            Spacer()
+                            Text(paper.title).foregroundStyle(.secondary)
+                            PaperPreview(kind: paper, hex: standardHex, aspect: Layout.a4Aspect).frame(width: 34)
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.primary.opacity(0.2)))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("defaultPaper")
                 }
                 Section("Görünüm") {
                     Picker("Tema", selection: $theme) { Text("Sistem").tag(0); Text("Açık").tag(1); Text("Koyu").tag(2) }
@@ -466,9 +485,17 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Kapat") { dismiss() } } }
             .onChange(of: tools) { $0.store() }
             .sheet(item: $share) { ShareSheet(urls: $0.urls) }
+            .sheet(isPresented: $templates) {
+                PaperGallery(scopes: [.standard], kind: paper, hex: standardHex) { p in
+                    paper = p.kind
+                    paperHex = p.hex
+                }
+            }
         }
         .tint(accent)
     }
+
+    private var standardHex: String { paperHex.isEmpty ? paperColor.background.hex : paperHex }
 }
 
 /// Ad sorma ve silme onayı pencereleri
@@ -543,7 +570,7 @@ struct NoteCard: View {
     }
 
     private var preview: some View {
-        Color(note.paperColor.background)
+        Color(note.pages.first.map { note.pageBackground(for: $0) } ?? note.paper.background)
             .overlay(alignment: .top) { if let image { Image(uiImage: image).resizable().scaledToFill() } }
     }
 
