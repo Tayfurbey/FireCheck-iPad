@@ -422,7 +422,7 @@ final class EditorModel: ObservableObject {
         selection = nil
         let oldIDs = Set(note.pages.map(\.id))
         note.pages = n.pages
-        note.items = n.items
+        note.items = Self.keepFolds(n.items, from: note.items)
         note.tapes = n.tapes
         note.paperColor = n.paperColor
         note.paperHex = n.paperHex
@@ -721,6 +721,12 @@ final class EditorModel: ObservableObject {
             }
             parts[i] = parts[i].transformed(using: CGAffineTransform(scaleX: k, y: k))
             for n in items.indices where items[n].pageID == id {
+                // Not kâğıdının düğmesi ve boyu aynı kalır, yalnızca yeri değişir
+                if items[n].fold != nil {
+                    items[n].x = min(items[n].x * d, Double(old.w) - items[n].width - 4)
+                    items[n].y *= d
+                    continue
+                }
                 items[n].x *= d; items[n].y *= d; items[n].width *= d; items[n].height *= d; items[n].fontSize *= d
             }
             for n in tapes.indices where tapes[n].pageID == id {
@@ -766,8 +772,8 @@ final class EditorModel: ObservableObject {
             parts[i] = parts[i].transformed(using: t)
             for n in items.indices where items[n].pageID == old.id {
                 let c = CGPoint(x: items[n].frame.midX, y: items[n].frame.midY).applying(t)
-                // Yorum simgesi dik ve aynı boyda kalır
-                if items[n].comment == nil {
+                // Yorum simgesi ve not kâğıdı dik ve aynı boyda kalır
+                if items[n].comment == nil, items[n].fold == nil {
                     items[n].width *= d; items[n].height *= d; items[n].fontSize *= d
                     let a = (Double(items[n].angle) + .pi / 2).truncatingRemainder(dividingBy: 2 * .pi)
                     items[n].rotation = abs(a) < 0.001 || abs(abs(a) - 2 * .pi) < 0.001 ? nil : a
@@ -980,7 +986,7 @@ final class EditorModel: ObservableObject {
         var item = Item(pageID: note.pages[page].id, x: x, y: p.y - 18, width: min(360, w - x - 12),
                         height: 40, text: "", colorHex: tools.colors["text"] ?? "#1C1C1E")
         // Son kullanılan yazı biçimi sürsün
-        if let last = note.items.last(where: { $0.text != nil && $0.backHex == nil && $0.link == nil }) {
+        if let last = note.items.last(where: { $0.text != nil && $0.backHex == nil && $0.link == nil && $0.fold == nil }) {
             item.font = last.font; item.fontSize = last.fontSize; item.bold = last.bold; item.italic = last.italic
         }
         add(item)

@@ -245,6 +245,8 @@ struct Item: Codable, Identifiable, Hashable {
     var resolved: Bool?
     /// "page:<uuid>", "note:<uuid>" ya da web adresi
     var link: String?
+    /// Açılıp kapanan not kâğıdı; `frame` düğmesinin yeridir
+    var fold: Fold?
     var frame: CGRect { CGRect(x: x, y: y, width: width, height: height) }
     var angle: CGFloat { CGFloat(rotation ?? 0) }
 }

@@ -390,7 +390,7 @@ struct PaperRenderer {
     }
 
     static func drawItem(_ i: Item, paper: Paper, scale: MeasureScale?, dir: URL, ctx: CGContext) {
-        guard i.comment == nil else { return }
+        guard i.comment == nil, i.fold == nil else { return }
         ctx.saveGState()
         ctx.translateBy(x: i.frame.midX, y: i.frame.midY)
         ctx.rotate(by: i.angle)
@@ -462,7 +462,7 @@ struct PaperRenderer {
         let page = note.pages[i], full = CGRect(x: 0, y: 0, width: page.w, height: page.height)
         guard page.isBoard else { return full }
         var b = drawing.strokes.isEmpty ? CGRect.null : drawing.bounds
-        for it in note.items { b = b.union(it.frame) }
+        for it in note.items { b = b.union(it.fold?.open == true ? it.frame.union(it.foldFrame(in: page)) : it.frame) }
         guard !b.isNull else { return CGRect(x: full.midX - 400, y: full.midY - 400, width: 800, height: 800) }
         b = b.insetBy(dx: -40, dy: -40)
         // Çok küçük içerik dev gibi görünmesin
@@ -494,6 +494,7 @@ struct PaperRenderer {
             }
         }
         if options.tapes { for t in note.tapes ?? [] where t.pageID == page.id { Self.drawTape(t, in: ctx) } }
+        for i in note.items where i.pageID == page.id && i.fold != nil { Self.drawFold(i, page: page, dark: inkStyle == .dark, inkScale: inkScale, ctx: ctx) }
     }
 
     func image(page i: Int, drawing: PKDrawing, width: CGFloat, options: Options = Options(applyPDFTheme: true), localInk: PKDrawing? = nil) -> UIImage {

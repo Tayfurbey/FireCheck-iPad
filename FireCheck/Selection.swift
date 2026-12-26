@@ -73,7 +73,7 @@ extension EditorModel {
             s.strokes.sort()
         }
         if filter == 0 || filter == 3 {
-            for i in note.items { let f = docFrame(i); if poly.polygonContains(CGPoint(x: f.midX, y: f.midY)) { s.items.insert(i.id) } }
+            for i in note.items where i.fold == nil { let f = docFrame(i); if poly.polygonContains(CGPoint(x: f.midX, y: f.midY)) { s.items.insert(i.id) } }
             for t in note.tapes ?? [] {
                 let o = origin(t.pageID)
                 if poly.polygonContains(CGPoint(x: t.center.x + o.x, y: t.center.y + o.y)) { s.tapes.insert(t.id) }
@@ -85,7 +85,7 @@ extension EditorModel {
     /// Tek dokunuşla seçme: önce kutu, yoksa en yakın çizgi
     func select(near p: CGPoint, reach: CGFloat) {
         var s = Selection()
-        if let i = note.items.last(where: { docFrame($0).insetBy(dx: -reach, dy: -reach).contains(p) }) { s.items = [i.id] } else if let t = tape(at: p) { s.tapes = [t.id] } else if let range = InkPages.pageRange(yMin: p.y - reach, yMax: p.y + reach, rects: cachedRects) {
+        if let i = note.items.last(where: { $0.fold == nil && docFrame($0).insetBy(dx: -reach, dy: -reach).contains(p) }) { s.items = [i.id] } else if let t = tape(at: p) { s.tapes = [t.id] } else if let range = InkPages.pageRange(yMin: p.y - reach, yMax: p.y + reach, rects: cachedRects) {
             var found: Int?
             for pg in range.reversed() where pageStrokeIndices.indices.contains(pg) {
                 if let hit = pageStrokeIndices[pg].reversed().first(where: { n in

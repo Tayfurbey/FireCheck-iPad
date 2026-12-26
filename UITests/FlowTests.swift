@@ -212,6 +212,74 @@ final class FlowTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Uzun basınca açılan not kâğıdı, yana kaydırma payı ve köşedeki dışa aktarma düğmesi
+    func testFold() {
+        launch()
+        newNote()
+        let undo = app.buttons["undo"], sheet = any("foldSheet"), fold = any("fold")
+        XCTAssertFalse(app.buttons["Kareli"].exists, "alttaki şerit kalkmalı")
+        XCTAssertLessThan(undo.frame.minY, 20, "çubuklar durum çubuğunun yerine çıkmalı")
+        // Kısa basış kâğıt açmaz
+        at(0.45, 0.35).press(forDuration: 1.2)
+        XCTAssertFalse(sheet.exists)
+        while undo.isEnabled { undo.tap() }
+        at(0.45, 0.35).press(forDuration: 3.4)
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertEqual(fold.frame.midX, at(0.45, 0.35).screenPoint.x, accuracy: 4)
+        XCTAssertEqual(fold.frame.midY, at(0.45, 0.35).screenPoint.y, accuracy: 4)
+        func inside(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { sheet.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }
+        inside(0.15, 0.3).press(forDuration: 0.02, thenDragTo: inside(0.8, 0.5), withVelocity: 500, thenHoldForDuration: 0)
+        sleep(1)
+        shot("fold-1-open")
+        hit("fold")
+        sleep(1)
+        XCTAssertFalse(sheet.exists)
+        shot("fold-2-closed")
+        // Kâğıttaki çizgi tek adım, kâğıt tek adım: basarken sayfada nokta, yazarken sayfada çizgi kalmamalı
+        undo.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 3), "içeriği değişen kâğıt açılmalı")
+        undo.tap()
+        sleep(1)
+        XCTAssertFalse(fold.exists)
+        XCTAssertFalse(undo.isEnabled, "sayfaya başka bir şey yazılmamalı")
+        app.buttons["redo"].tap()
+        app.buttons["redo"].tap()
+        sleep(1)
+        // Klavye yazısı
+        app.buttons["tool-text"].tap()
+        inside(0.3, 0.7).tap()
+        sleep(1)
+        app.typeText("x = 4")
+        sleep(1)
+        shot("fold-3-text")
+        app.buttons["tool-pen"].tap()
+        sleep(1)
+        // Yakınlaştırınca sayfa iki yana ekranın üçte biri kadar daha kayar
+        let page = app.windows.firstMatch.frame.width, before = sheet.frame.width
+        app.scrollViews["canvas"].pinch(withScale: 1.8, velocity: 2)
+        sleep(2)
+        shot("fold-4-zoom")
+        XCTAssertGreaterThan(sheet.frame.width, before * 1.2, "kâğıdın üstünden yakınlaştırma")
+        let z = sheet.frame.width / before
+        hit("fold")
+        app.buttons["moreTools"].tap()
+        app.buttons["lessTools"].tap()
+        app.buttons["tool-hand"].tap()
+        for _ in 0..<4 { drag(0.1, 0.75, 0.95, 0.75) }
+        sleep(2)
+        let right = fold.frame.midX
+        shot("fold-5-right")
+        for _ in 0..<5 { drag(0.95, 0.75, 0.1, 0.75) }
+        sleep(2)
+        shot("fold-6-left")
+        XCTAssertEqual(right - fold.frame.midX, page * z - page + page * 2 / 3, accuracy: 20)
+        hit("cornerExport")
+        XCTAssertTrue(app.buttons["sheetOK"].waitForExistence(timeout: 5))
+        sleep(1)
+        shot("fold-7-export")
+    }
+
     /// Şablondan yeni not, sayfa ekleme ve renk
     func testPaper() {
         launch()

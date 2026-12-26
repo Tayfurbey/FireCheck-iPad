@@ -90,9 +90,19 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     let canvas = NoteCanvas()
     let items = ItemsView()
     let overlay = OverlayView()
+    let folds = FoldsView()
     private let draw = DrawGesture()
     private lazy var handTap = UITapGestureRecognizer(target: self, action: #selector(tappedPage(_:)))
     private lazy var longPress = UILongPressGestureRecognizer(target: self, action: #selector(longPressedPage(_:)))
+    /// Parmakla 2,5 saniye basınca not kâğıdı açılır; ilk 0,6 saniyeden sonra dolan bir halka gösterir
+    private lazy var foldPress = UILongPressGestureRecognizer(target: self, action: #selector(pressedForFold(_:)))
+    static let foldDelay: TimeInterval = 2.5
+    private let pencilWatch = PencilWatch()
+    private var foldTimer: Timer?
+    private var foldStart = CGPoint.zero
+    private var ring: CAShapeLayer?
+    private var lookup: LookupRequest?
+    private var lookupStart = CGPoint.zero
     private var zoomPanel: ZoomPanel?
     private var using = false
     private var applyingInk = false
@@ -145,6 +155,11 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         items.scrollPan = canvas.panGestureRecognizer
         overlay.model = model
         canvas.addSubview(overlay)
+        folds.model = model
+        folds.canvas = canvas
+        folds.frame = view.bounds
+        folds.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(folds)
 
         hold.cancelsTouchesInView = false
         hold.delaysTouchesEnded = false
@@ -162,6 +177,17 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         longPress.delegate = self
         longPress.cancelsTouchesInView = false
         canvas.addGestureRecognizer(longPress)
+        handTap.require(toFail: longPress)
+        foldPress.minimumPressDuration = 0.6
+        foldPress.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        foldPress.delegate = self
+        foldPress.cancelsTouchesInView = false
+        foldPress.delaysTouchesEnded = false
+        canvas.addGestureRecognizer(foldPress)
+        pencilWatch.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.pencil.rawValue)]
+        pencilWatch.cancelsTouchesInView = false
+        pencilWatch.delaysTouchesEnded = false
+        view.addGestureRecognizer(pencilWatch)
         // İki parmak geri al, üç parmak ileri al, dört parmak odak modu
         for (n, a) in [(2, #selector(undo)), (3, #selector(redo)), (4, #selector(toggleFocus))] {
             let g = UITapGestureRecognizer(target: self, action: a)
@@ -192,6 +218,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         canvas.minimumZoomScale = model.note.isBoard ? w / CGFloat(Layout.boardWidth) : fit * 0.5
         canvas.maximumZoomScale = fit * 5
         canvas.zoomScale = fit
+        folds.sharpen(fit)
         layoutPages()
         canvas.contentOffset = CGPoint(x: -canvas.contentInset.left, y: topDoc * fit - canvas.contentInset.top)
         if first, model.note.isBoard {
@@ -259,6 +286,47 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         let side = over > 0 ? screen / 3 * min(1, over / 0.15) : max(0, (screen - content.width) / 2)
         let inset = UIEdgeInsets(top: topInset, left: side, bottom: zoomPanel == nil ? 140 : 380, right: side)
         if canvas.contentInset != inset { canvas.contentInset = inset }
+        folds.place()
+    }
+
+    // MARK: Not kâğıdının üstünden kaydırma
+
+    private func clamped(_ p: CGPoint) -> CGPoint {
+        let i = canvas.contentInset, c = canvas.contentSize, b = canvas.bounds.size
+        return CGPoint(x: min(max(-i.left, p.x), max(-i.left, c.width + i.right - b.width)), y: min(max(-i.top, p.y), max(-i.top, c.height + i.bottom - b.height)))
+    }
+
+    /// `velocity` parmak kalkarken verilir: sayfa biraz daha kayıp durur
+    func nudge(_ d: CGPoint, velocity: CGPoint?) {
+        let o = canvas.contentOffset
+        canvas.contentOffset = clamped(CGPoint(x: o.x - d.x, y: o.y - d.y))
+        guard let v = velocity, hypot(v.x, v.y) > 150 else { return }
+        let n = canvas.contentOffset
+        canvas.setContentOffset(clamped(CGPoint(x: n.x - v.x * 0.2, y: n.y - v.y * 0.2)), animated: true)
+    }
+
+    func zoom(by k: CGFloat, at p: CGPoint) {
+        let old = canvas.zoomScale, z = min(max(old * k, canvas.minimumZoomScale), canvas.maximumZoomScale)
+        guard abs(z - old) > 0.0001 else { return }
+        let o = canvas.contentOffset, d = CGPoint(x: (o.x + p.x) / old, y: (o.y + p.y) / old)
+        canvas.zoomScale = z
+        applyZoom()
+        canvas.contentOffset = clamped(CGPoint(x: d.x * z - p.x, y: d.y * z - p.y))
+    }
+    func zoomEnded() { scrollViewDidEndZooming(canvas, with: nil, atScale: canvas.zoomScale) }
+
+    /// Belgedeki alan görünmüyorsa en az kaydırmayla görünür yapar
+    func show(_ r: CGRect) {
+        let z = canvas.zoomScale, o = canvas.contentOffset, b = canvas.bounds.size
+        let v = CGRect(x: r.minX * z, y: r.minY * z, width: r.width * z, height: r.height * z)
+        var p = o
+        if v.maxX > o.x + b.width - 12 { p.x = v.maxX - b.width + 12 }
+        if v.minX < p.x + 12 { p.x = v.minX - 12 }
+        if v.maxY > o.y + b.height - 24 { p.y = v.maxY - b.height + 24 }
+        if v.minY < p.y + topInset { p.y = v.minY - topInset }
+        // Sığmış sayfa yana kaymasın
+        p = clamped(p)
+        if abs(p.x - o.x) > 1 || abs(p.y - o.y) > 1 { canvas.setContentOffset(p, animated: true) }
     }
 
     /// Araç kutusunun kapladığı yükseklik: ilk satırlar altında kalmasın
@@ -326,6 +394,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         canvas.contentOffset = CGPoint(x: -canvas.contentInset.left, y: y * z)
         items.sharpen(z)
         overlay.sharpen(z)
+        folds.sharpen(z)
         updateVisible()
     }
 
@@ -341,12 +410,16 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         t.pointee.y = min(rects[i].minY * z - inset, maxY)
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { updateVisible() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { updateVisible(); folds.place() }
     func scrollViewDidZoom(_ scrollView: UIScrollView) { applyZoom(); updateVisible() }
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
         applyZoom()
         items.sharpen(scale)
         overlay.sharpen(scale)
+        folds.sharpen(scale)
+        // Yan pay uzaklaşınca daralır; sayfa dışarıda kalmasın
+        let o = canvas.contentOffset, p = clamped(o)
+        if !canvas.isTracking, abs(p.x - o.x) > 1 { canvas.setContentOffset(CGPoint(x: p.x, y: o.y), animated: true) }
     }
 
     // MARK: Araçlar
@@ -365,6 +438,7 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         draw.allowedTouchTypes = types.map { NSNumber(value: $0.rawValue) }
         canvas.pinchGestureRecognizer?.isEnabled = !t.zoomLock
         zoomPanel?.applyTool()
+        folds.applyTool()
         // Metin modunda kutulara dokunulabilsin diye mürekkebin üstüne alınır
         if text { canvas.bringSubviewToFront(items) } else { canvas.insertSubview(items, aboveSubview: pagesView) }
         items.sync()
@@ -382,6 +456,11 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
             if k == .hand { return true }
             return touch.type == .direct && !model.tools.fingerDraws && !k.isOverlay && k != .text
         }
+        if g === foldPress {
+            if model.replay || model.readOnly || touch.majorRadius > 45 { return false }
+            // Yazılan metin kutusunda uzun basmak imleci taşır
+            return !(model.tools.kind == .text && touch.view.map { $0 !== items && $0.isDescendant(of: items) } == true)
+        }
         guard g === handTap else { return true }
         let k = model.tools.kind
         if model.replay || k == .text || k.isOverlay { return false }
@@ -389,22 +468,94 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
         return touch.type == .direct && !model.tools.fingerDraws && target(at: touch.location(in: overlay)) != nil
     }
 
+    /// Uzun basmalar kaydırmayı ve çizimi durdurmaz; parmak oynarsa kendileri vazgeçer
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        g === longPress || g === foldPress
+    }
+
+    @objc private func pressedForFold(_ g: UILongPressGestureRecognizer) {
+        let p = g.location(in: view)
+        switch g.state {
+        case .began:
+            // Yazarken ya da hemen ardından ekrana dayanan el sayılmaz
+            guard ProcessInfo.processInfo.systemUptime - pencilWatch.last > 2 else { return }
+            foldStart = p
+            let started = ProcessInfo.processInfo.systemUptime, wait = Self.foldDelay - g.minimumPressDuration
+            showRing(at: p, for: wait)
+            let t = Timer(timeInterval: wait, repeats: false) { [weak self] _ in
+                Task { @MainActor in self?.foldNow(since: started) }
+            }
+            foldTimer = t
+            RunLoop.main.add(t, forMode: .common)
+        case .changed: if Shapes.dist(p, foldStart) > 12 { stopFold() }
+        default: stopFold()
+        }
+    }
+
+    private func stopFold() {
+        foldTimer?.invalidate()
+        foldTimer = nil
+        ring?.removeFromSuperlayer()
+        ring = nil
+    }
+
+    private func foldNow(since started: TimeInterval) {
+        guard foldTimer != nil else { return }
+        stopFold()
+        guard pencilWatch.last < started, foldPress.numberOfTouches == 1, !canvas.isZooming, !canvas.isDragging else { return }
+        lookup = nil
+        let p = foldPress.location(in: overlay), z = canvas.zoomScale
+        // Parmakla çizim açıksa basılan yerde nokta kalmasın
+        for g in [draw, canvas.drawingGestureRecognizer] as [UIGestureRecognizer] where g.isEnabled { g.isEnabled = false; g.isEnabled = true }
+        using = false
+        let size = CGSize(width: max(160, min(460, canvas.bounds.width / z * 0.6)), height: max(110, min(300, canvas.bounds.height / z * 0.45)))
+        DispatchQueue.main.async { [self] in
+            pullInk()
+            let i = InkPages.pageIndex(y: p.y, rects: rects)
+            guard rects.indices.contains(i), let id = model.addFold(page: i, at: CGPoint(x: p.x - rects[i].minX, y: p.y - rects[i].minY), size: size) else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            folds.reveal(id)
+        }
+    }
+
+    private func showRing(at p: CGPoint, for time: TimeInterval) {
+        ring?.removeFromSuperlayer()
+        let l = CAShapeLayer()
+        l.path = CGPath(ellipseIn: CGRect(x: p.x - 38, y: p.y - 38, width: 76, height: 76), transform: nil)
+        l.fillColor = nil
+        l.strokeColor = UIColor(hex: "#3D6BF2").withAlphaComponent(0.7).cgColor
+        l.lineWidth = 4
+        l.lineCap = .round
+        let a = CABasicAnimation(keyPath: "strokeEnd")
+        a.fromValue = 0
+        a.toValue = 1
+        a.duration = time
+        l.add(a, forKey: "fill")
+        view.layer.addSublayer(l)
+        ring = l
+    }
+
+    /// Sözlük parmak kalkınca açılır; basmaya devam edilirse yerine not kâğıdı gelir
     @objc private func longPressedPage(_ g: UILongPressGestureRecognizer) {
+        if g.state == .changed, Shapes.dist(g.location(in: view), lookupStart) > 12 { lookup = nil }
+        if g.state == .ended, let r = lookup { lookup = nil; model.lookup = r }
         guard g.state == .began else { return }
+        lookup = nil
+        lookupStart = g.location(in: view)
         let p = g.location(in: overlay)
         let i = InkPages.pageIndex(y: p.y, rects: rects)
         guard rects.indices.contains(i) else { return }
         let local = CGPoint(x: p.x, y: p.y - rects[i].minY)
         guard let hit = PDFTextLookup.word(in: model.note, page: i, at: local, dir: model.dir) else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        model.lookup = LookupRequest(word: hit.word, sentence: hit.line, pageID: model.note.pages[i].id, point: local)
+        lookup = LookupRequest(word: hit.word, sentence: hit.line, pageID: model.note.pages[i].id, point: local)
     }
 
     private enum Target { case tape(UUID), item(Item), pdf(String) }
 
     private func target(at p: CGPoint) -> Target? {
         if let t = model.tape(at: p) { return .tape(t.id) }
-        if let i = model.note.items.last(where: { ($0.link != nil || $0.comment != nil || $0.text?.hasCheckbox == true) && model.docFrame($0).contains(p) }) { return .item(i) }
+        if let i = model.note.items.last(where: { $0.fold == nil && ($0.link != nil || $0.comment != nil || $0.text?.hasCheckbox == true) && model.docFrame($0).contains(p) }) { return .item(i) }
         let i = InkPages.pageIndex(y: p.y, rects: rects)
         guard rects.indices.contains(i) else { return nil }
         return PDFLink.find(model.note, page: i, at: CGPoint(x: p.x, y: p.y - rects[i].minY), dir: model.dir).map { .pdf($0) }

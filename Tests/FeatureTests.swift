@@ -1110,4 +1110,72 @@ final class FeatureTests: XCTestCase {
         XCTAssertNil(m.note.pages[1].turn)
         XCTAssertNotNil(m.alert)
     }
+
+    // MARK: Açılıp kapanan not kâğıdı
+
+    func testFoldKeepsInkAndOpenState() throws {
+        let m = model(), s = m.store, page = m.note.pages[0]
+        let id = try XCTUnwrap(m.addFold(page: 0, at: CGPoint(x: 300, y: 200)))
+        XCTAssertEqual(m.item(id)?.fold?.open, true)
+        XCTAssertEqual(try XCTUnwrap(m.item(id)).frame.midX, 300, accuracy: 0.5)
+        let ink = PKDrawing(strokes: [line(20, 20, 200, 60)]).dataRepresentation()
+        m.edit(id) { $0.fold?.ink = ink; $0.text = "x = 4" }
+        XCTAssertTrue(m.drawing.strokes.isEmpty, "kâğıttaki yazı sayfaya karışmamalı")
+        // Açıp kapamak geri alma adımı değildir; geri alınca içeriği değişen kâğıt görünür
+        m.toggleFold(id)
+        XCTAssertEqual(m.item(id)?.fold?.open, false)
+        m.undo()
+        XCTAssertNil(m.item(id)?.fold?.ink)
+        XCTAssertEqual(m.item(id)?.fold?.open, true)
+        m.redo()
+        XCTAssertEqual(m.item(id)?.fold?.ink, ink)
+        m.toggleFold(id)
+        m.setPaper(style: .grid)
+        m.undo()
+        XCTAssertEqual(m.item(id)?.fold?.open, false, "başka bir geri alma kapalı kâğıdı açmamalı")
+        // Kement almaz, sayfa dönünce dik ve aynı boyda kalır
+        m.select(inside: box(CGRect(x: 0, y: 0, width: 800, height: 800)))
+        XCTAssertNil(m.selection)
+        m.turnPages([page.id])
+        XCTAssertNil(m.item(id)?.rotation)
+        XCTAssertEqual(m.item(id)?.width, Fold.button)
+        m.undo()
+        m.saveNow()
+        s.flush()
+        let back = Store(root: s.root).notes[0].items[0]
+        XCTAssertEqual(back.fold?.ink, ink)
+        XCTAssertEqual(back.fold?.open, false)
+        XCTAssertEqual(back.text, "x = 4")
+        m.undo()
+        m.undo()
+        XCTAssertTrue(m.note.items.isEmpty)
+    }
+
+    func testFoldStaysOnPageAndOffItsButton() {
+        let m = model(), page = m.note.pages[0], full = CGRect(x: 0, y: 0, width: page.w, height: page.height)
+        for p in [CGPoint(x: 0, y: 0), CGPoint(x: 799, y: 5), CGPoint(x: 400, y: 560), CGPoint(x: 799, y: 1130), CGPoint(x: 2, y: 900)] {
+            for h in [90.0, 300, 5000] {
+                let i = m.item(m.addFold(page: 0, at: p, size: CGSize(width: 5000, height: h)))!, f = i.foldFrame(in: page)
+                XCTAssertTrue(full.contains(f), "\(p) \(h) \(f)")
+                XCTAssertTrue(full.contains(i.frame))
+                XCTAssertFalse(f.intersects(i.frame), "\(p) \(h)")
+                XCTAssertGreaterThanOrEqual(f.height, 90)
+            }
+        }
+    }
+
+    /// Kapalı kâğıdın içi çıktıya girmez, açık olanınki girer
+    func testFoldExport() throws {
+        let m = model(pages: [Page()])
+        let id = try XCTUnwrap(m.addFold(page: 0, at: CGPoint(x: 100, y: 100)))
+        m.edit(id) { $0.fold?.ink = PKDrawing(strokes: [self.line(20, 100, 400, 100)]).dataRepresentation(); $0.text = "cozumburada" }
+        func text() throws -> String { try XCTUnwrap(PDFDocument(url: try PaperRenderer(note: m.note, dir: m.dir).exportPDF(drawing: m.drawing))).string ?? "" }
+        func image() -> Data? { PaperRenderer(note: m.note, dir: m.dir).image(page: 0, drawing: m.drawing, width: 400).pngData() }
+        XCTAssertTrue(try text().contains("cozumburada"))
+        let open = image()
+        m.edit(id) { $0.fold?.ink = nil }
+        XCTAssertNotEqual(image(), open, "kâğıttaki çizim görüntüye girmeli")
+        m.toggleFold(id)
+        XCTAssertFalse(try text().contains("cozumburada"))
+    }
 }

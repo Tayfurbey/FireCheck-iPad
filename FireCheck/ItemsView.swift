@@ -24,7 +24,7 @@ final class ItemsView: UIView {
         guard let model else { return }
         let rects = Dictionary(uniqueKeysWithValues: zip(model.note.pages.map(\.id), model.note.pageRects))
         var keep = Set<UUID>()
-        for item in model.note.items {
+        for item in model.note.items where item.fold == nil {
             guard let page = rects[item.pageID] else { continue }
             keep.insert(item.id)
             let v = views[item.id] ?? {
@@ -46,6 +46,7 @@ final class ItemsView: UIView {
         // Geri alınan öğe eski sırasına dönsün; PDF çıktısı da bu sırayla çizer
         let order = model.note.items.compactMap { views[$0.id] }
         if !subviews.elementsEqual(order, by: { $0 === $1 }) { order.forEach(bringSubviewToFront) }
+        model.controller?.folds.sync()
     }
 
     func edit(_ id: UUID) { views[id]?.beginEditing() }

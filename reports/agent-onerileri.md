@@ -13,6 +13,13 @@ On agent rolüne kendi alanlarında ne eksik olduğu soruldu. Kod okunarak yazı
 - PDF karanlık görünümünde siyah metin ekranda görünmüyordu.
 - Yakın yazmada satır başı kâğıdın satır aralığına uymuyordu.
 
+## 2.8'de yapılanlar (kullanıcının iPad denemesinden)
+
+- "Yeni" önce kâğıdı soruyor; boş nottaki alt şerit kalktı, yerine sağ altta soluk bir dışa aktarma düğmesi geldi.
+- Tam ekran: durum çubuğu gizli, üstteki üç kutu onun yerine çıktı.
+- Yakınlaştırılmış sayfa iki yana ekranın üçte biri kadar daha kayıyor.
+- Parmakla 2,5 saniye basınca açılıp kapanan not kâğıdı.
+
 ## 2.7'de yapılanlar
 - Ses kaydı kayıt başlar başlamaz nota yazılıyor; uygulama kapanırsa not açılınca kurtarılıyor.
 - Diske yazılamayan not bellekte tutulup 15 saniyede bir yeniden deneniyor; uyarı not açıkken de görünüyor. Uygulama tamamen kapanırsa yazılamayan kısım yine kaybolur.

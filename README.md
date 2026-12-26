@@ -13,7 +13,7 @@ iPad ve Apple Pencil için kişisel not uygulaması (Swift, PencilKit). iPadOS 1
 Aynı IPA'yı aynı Apple ID ile **üzerine** yükle; notlar kalır.
 **Uygulamayı iPad'den silme: notlar da silinir.** Önce Ayarlar → *Yedek ve geri yükleme* sayfasından yedek al.
 
-## Özellikler (2.7)
+## Özellikler (2.8)
 
 **Sıfır kasma motoru.** Mürekkep sayfa bazlı (`sayfalar/<pageID>.drawing`) artımlı olarak saklanır; eski tek `ink.drawing` notlarıyla geriye dönük tam uyumludur. İkili arama, artımlı çizgi indeksi, yalnızca değişen sayfanın önizlemesini yenileme, belge başına PDF önbellek kilidi ve hafif geri alma kopyaları uzun PDF ve ders notlarını hızlı tutar.
 
@@ -28,6 +28,8 @@ Kalem takımları (kalem menüsünde) renkleri ve kayıtlı kalemleri derse gör
 
 **Kement.** Serbest, dikdörtgen ya da tek dokunuşla seç; taşı, büyüt, döndür, renklendir, kalınlaştır, içini doldur, kopyala (notlar arasında da), metne çevir, hesapla, grafiğini çiz, çıkartma yap.
 PDF'te kement satırındaki tırnak düğmesiyle bir alanı **alıntıla**, istediğin nota yapıştır; gezinme aracında (el) alıntıya dokununca kaynağındaki sayfa açılır.
+
+**Açılıp kapanan not kâğıdı.** Sayfaya parmakla 2,5 saniye basınca tam oraya bir kâğıt açılır (dolan halka süreyi gösterir). İçine kalemle ya da metin aracıyla yazılır; küçük düğmesine dokununca kapanır, yeniden dokununca açılır. Düğmeyi sürükleyince taşınır, alt köşesinden boyutlanır, `…` ile rengi değişir ya da silinir. Dışa aktarırken kapalı kâğıdın yalnızca düğmesi, açık kâğıdın içi de çıkar.
 
 **`›` sayfası.** Şekil ve ölçüm (uzunluk, alan, ölçek), bant, lazer, araya boşluk açma, cetvel, yakın yazma penceresi, parmakla çizim, yakınlaştırma kilidi, odak modu.
 
