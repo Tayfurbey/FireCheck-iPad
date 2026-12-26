@@ -44,7 +44,7 @@ Bağlantılar, bantlar ve PDF içi bağlantılar gezinme aracında (el) dokununc
 Kutular ve şekiller taşınırken birbirine, sayfa ortasına ve kareli ya da noktalı kâğıtta ızgaraya hizalanır.
 
 **Kâğıtlar.** 70 kâğıt, önizlemeli galeride: defter, kareli ve teknik, ders, plan, etkinlik (doğum günü, düğün, mezuniyet, bilet…), mektup (uçak postası, kartpostal, mühürlü…) ve süslü. 14 hazır renk, siyah dahil; *Başka renk* ile istediğin renk.
-- Yeni not: *Yeni*'nin yanındaki ok → *Şablondan…*. Açık not: `⋯` → *Kâğıt ve renk*. Sayfalar panelinde *Sayfa ekle*'ye basılı tut → *Şablondan…*. Yeni notların varsayılanı: Ayarlar → Yeni notlar.
+- *Yeni*'ye basınca önce kâğıt sorulur (yanındaki ok: boyut seçerek hızlı not). Açık not: `⋯` → *Kâğıt ve renk*. Sayfalar panelinde *Sayfa ekle*'ye basılı tut → *Şablondan…*. Yeni notların varsayılanı: Ayarlar → Yeni notlar.
 - *Bu sayfa*, *Bütün not* ya da *Yeni sayfa* seçilir. Tek sayfanın rengi notla aynı açıklıkta olmalı: mürekkep bütün notta ya açık ya koyu görünümdedir. PDF'li notta koyu kâğıt seçilemez.
 - Davet dolunca altına boş sayfa eklenir. "Kâğıt çizgileri" kapalı dışa aktarınca davet ve mektup süsleri kalır, yazı çizgileri çıkmaz.
 - 2.5 ve öncesi yeni kâğıtları tanımaz: not açılır ama sade görünür, o sürümde kaydedilirse kâğıt seçimi kaybolur.
