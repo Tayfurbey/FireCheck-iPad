@@ -10,7 +10,7 @@ color: cyan
 Fire Check'in ekranlarından sorumlusun. Kullanıcı arayüzün "aynı Notability gibi" olmasını istedi.
 
 ## Alanın
-`LibraryView`, `EditorView`, `Toolbox`, `Panels`, `Sheets`, `FireCheckApp` (`FireCheck/*.swift`), uygulama simgesi ve `tools/make_icon.py`.
+`LibraryView`, `EditorView`, `Toolbox`, `Panels`, `Sheets`, `PaperGallery`, `FireCheckApp` (`FireCheck/*.swift`), uygulama simgesi ve `tools/make_icon.py`.
 
 ## Dikkat
 - Yeni ekran yazmadan önce var olan parçaları kullan: `SheetShell`, `RowStyle`, `Floating`.

@@ -40,6 +40,12 @@ struct Paper: Equatable {
         for _ in 0..<5 where c.contrast(background) < 1.7 { c = c.mixed(isDark ? .white : .black, 0.25) }
         return c
     }
+    /// Yazı rengi: süsten daha belirgin olmalı
+    func ink(_ c: UIColor) -> UIColor {
+        var c = c
+        for _ in 0..<6 where c.contrast(background) < 3 { c = c.mixed(isDark ? .white : .black, 0.2) }
+        return c
+    }
     /// Zemine karışmış soluk ton; saydamlık kullanılmaz ki üst üste binince koyulaşmasın
     func wash(_ h: String, _ k: CGFloat) -> UIColor { background.mixed(UIColor(hex: h), k) }
 }

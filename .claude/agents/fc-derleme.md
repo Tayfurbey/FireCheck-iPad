@@ -27,4 +27,6 @@ Yalnızca sana verilen görevde açıkça yazan işi yap: push, test başlatma, 
 4. Eski `ipa/FireCheck.ipa` dosyasını `ipa/FireCheck-<eski sürüm>.ipa` adıyla sakla, sonra yenisini koy.
 
 ## Rapor
+Dal `origin`'e gönderilmemişse başlatma: betikler eski sonucu gösterebilir. `origin` herkese açık repo, `eski` private arşivdir; `eski`'ye ve eski dalları `origin`'e gönderme.
+
 Çalışma numarası, commit, sonuç, geçen ve kalan testler, harcanan yaklaşık dakika, IPA sürümü. Apple ID ya da parola isteme, yazma.

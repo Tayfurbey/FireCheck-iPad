@@ -11,9 +11,9 @@ iPad ve Apple Pencil için kişisel not uygulaması (Swift, PencilKit). iPadOS 1
 
 Ücretsiz Apple ID imzası **7 günde** biter; bitiş tarihi uygulamada Ayarlar (dişli) → Hakkında'da yazar.
 Aynı IPA'yı aynı Apple ID ile **üzerine** yükle; notlar kalır.
-**Uygulamayı iPad'den silme: notlar da silinir.** Önce Ayarlar → *Yedek* sayfasından yedek al.
+**Uygulamayı iPad'den silme: notlar da silinir.** Önce Ayarlar → *Yedek ve geri yükleme* sayfasından yedek al.
 
-## Özellikler (2.5)
+## Özellikler (2.6)
 
 **Sıfır kasma motoru.** Mürekkep sayfa bazlı (`sayfalar/<pageID>.drawing`) artımlı olarak saklanır; eski tek `ink.drawing` notlarıyla geriye dönük tam uyumludur. İkili arama, artımlı çizgi indeksi, yalnızca değişen sayfanın önizlemesini yenileme, belge başına PDF önbellek kilidi ve hafif geri alma kopyaları uzun PDF ve ders notlarını hızlı tutar.
 
@@ -38,8 +38,14 @@ Bağlantılar, bantlar ve PDF içi bağlantılar gezinme aracında (el) dokununc
 
 **Ses.** Kayıt, yazıyla eşli oynatma, ses dosyası ekleme, yazıya dökme (cihaz desteklemiyorsa Apple'a göndermeden önce sorar).
 
-**Sayfalar.** Önizleme, yer imi, PDF içindekiler, yorumlar, not içi arama; toplu çoğaltma, döndürme, silme, paylaşma, başka nota kopyalama; 12 kâğıt, 6 renk, 5 sayfa boyutu ve geniş tahta. PDF'in sağına yazı alanı açılabilir (`⋯` menüsü).
-Kutular ve şekiller taşınırken birbirine, sayfa ortasına ve kareli kâğıtta ızgaraya hizalanır.
+**Sayfalar.** Önizleme, yer imi, PDF içindekiler, yorumlar, not içi arama; toplu çoğaltma, döndürme, silme, paylaşma, başka nota kopyalama; 5 sayfa boyutu ve geniş tahta. Tek sayfa: `⋯` → Görünüm → *Bu sayfayı sağa döndür*. PDF'in sağına yazı alanı açılabilir (`⋯` menüsü).
+Kutular ve şekiller taşınırken birbirine, sayfa ortasına ve kareli ya da noktalı kâğıtta ızgaraya hizalanır.
+
+**Kâğıtlar.** 70 kâğıt, önizlemeli galeride: defter, kareli ve teknik, ders, plan, etkinlik (doğum günü, düğün, mezuniyet, bilet…), mektup (uçak postası, kartpostal, mühürlü…) ve süslü. 14 hazır renk, siyah dahil; *Başka renk* ile istediğin renk.
+- Yeni not: *Yeni*'nin yanındaki ok → *Şablondan…*. Açık not: `⋯` → *Kâğıt ve renk*. Sayfalar panelinde *Sayfa ekle*'ye basılı tut → *Şablondan…*. Yeni notların varsayılanı: Ayarlar → Yeni notlar.
+- *Bu sayfa*, *Bütün not* ya da *Yeni sayfa* seçilir. Tek sayfanın rengi notla aynı açıklıkta olmalı: mürekkep bütün notta ya açık ya koyu görünümdedir. PDF'li notta koyu kâğıt seçilemez.
+- Davet dolunca altına boş sayfa eklenir. "Kâğıt çizgileri" kapalı dışa aktarınca davet ve mektup süsleri kalır, yazı çizgileri çıkmaz.
+- 2.5 ve öncesi yeni kâğıtları tanımaz: not açılır ama sade görünür, o sürümde kaydedilirse kâğıt seçimi kaybolur.
 
 **Not.** Tek geri alma geçmişi, sürüm geçmişi, yan yana iki not, sekmeler, PDF/PNG/metin dışa aktarma (sayfa aralığı ve kalite).
 `⋯` → Notlar: *Bu notu yanda da aç* aynı PDF'in başka sayfasını salt okunur gösterir; *Yeni sekmede not aç* notlar arasında kaldığın sayfayı kaybetmeden geçirir (en çok 8 sekme).
@@ -55,7 +61,7 @@ Rota 2 + sıfır kasma yol haritası: [reports/rota2-yol-haritasi.md](reports/ro
 
 ## Yedek ve geri yükleme
 
-**Günlük yedek.** Ayarlar → Yedek → *Günlük yedek için klasör seç*; iCloud Drive'da bir klasör en güvenlisi.
+**Günlük yedek.** Ayarlar → Yedek ve geri yükleme → *Günlük yedek için klasör seç*; iCloud Drive'da bir klasör en güvenlisi.
 Uygulamayı açtığında, son yedekten yaklaşık bir gün geçmişse yalnızca değişen dosyalar `Fire Check Yedeği` klasörüne kopyalanır. Uygulama kapalıyken yedek alınmaz.
 Yedek alınamazsa uygulama günde en çok bir kez uyarır.
 
@@ -64,6 +70,6 @@ Yedekten hiçbir not silinmez; bu yüzden geri yükleme, kalıcı olarak sildiğ
 
 ## Geliştirme
 
-- `main`'e gönderilen her değişiklik GitHub Actions'ta derlenir ("Derle" → `FireCheck-ipa`).
+- `main`'e gönderilen uygulama değişiklikleri (`FireCheck/**`, `project.yml`) GitHub Actions'ta derlenir ("Derle" → `FireCheck-ipa`).
 - `tools/ci_test.sh` testleri iPad simülatörlerinde paralel çalıştırır ve ekran görüntülerini `shots/` altına indirir.
 - Test elle başlatılır.

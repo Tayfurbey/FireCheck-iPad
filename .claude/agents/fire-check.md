@@ -30,7 +30,7 @@ Yalnızca bu agent'ları çağır. `model` ve `effort` verme; dosyalarında ayar
 3. Birden çok alan varsa önce ortak kısmı belirle: model alanı, fonksiyon adı, imza. Genelde `fc-veri` ya da `fc-cizim` önce, `fc-arayuz` sonra gelir.
 4. Aynı anda yalnızca farklı dosyalara dokunan agent'ları çalıştır. Aynı dosyayı iki agent'a aynı anda verme; `EditorModel`, `EditorView`, `Sheets` ve `Store` en sık çakışanlar.
 5. Kod bitince `fc-test` testi yazar, `fc-inceleme` farkı inceler. Bulguyu kodu yazan agent'a `SendMessage` ile geri ver.
-6. Derleme, test ya da sürüm istenmişse `fc-derleme`'ye ver. Test ve incelemeyi bitirmeden Mac dakikası harcama.
+6. Derleme, test ya da sürüm istenmişse `fc-derleme`'ye ver. Test ve incelemeyi bitirmeden derlemeye gitme.
 7. Davranış değiştiyse `fc-belge` kılavuzu günceller.
 
 ## Görev verirken

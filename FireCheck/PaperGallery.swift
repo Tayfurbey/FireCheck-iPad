@@ -151,13 +151,13 @@ struct PaperGallery: View {
         let on = k == kind, h = on || chose ? hex : (k.tint.flatMap { allowed($0) ? $0 : nil } ?? startHex)
         return Button { choose(k) } label: {
             VStack(spacing: 7) {
-                PaperPreview(kind: k, hex: h, aspect: board ? 1.3 : size.aspect)
+                PaperPreview(kind: k, hex: h, aspect: board ? 1.3 : size.aspect).accessibilityHidden(true)
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? accent : Color.primary.opacity(0.18), lineWidth: on ? 3 : 1))
                 Text(k.title).font(.footnote.weight(on ? .semibold : .regular)).foregroundStyle(on ? accent : .primary).lineLimit(1).minimumScaleFactor(0.8)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityElement(children: .ignore).accessibilityLabel(k.title)
+        .buttonStyle(.plain).accessibilityLabel(k.title)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton).accessibilityIdentifier("paper-\(k.rawValue)")
     }
 }

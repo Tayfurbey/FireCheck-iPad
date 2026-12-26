@@ -26,19 +26,19 @@ Mevcut [not-uygulamasi-arastirmasi.md](not-uygulamasi-arastirmasi.md) ve v2.1 s�
 | Sıra | Özellik | Kaynak | Efor | Durum |
 |---|---|---|---|---|
 | S1 | Sayfa bazlı mürekkep depolama, artımlı indeks, ikili arama, hafif undo | Goodnotes/Apple Notes kasma şikâyetleri, `#37` | Büyük | **v2.2** |
-| S2 | Sekmeli çoklu not + aynı PDF'te iki farklı sayfayı yan yana açma | Goodnotes, Samsung Notes, Reddit/YKS | Orta | v2.3 |
-| S3 | İki sayfa yan yana (kitap görünümü) + tek sayfa döndürme | Goodnotes, Flexcil, Notein, Notability | Orta | v2.3 |
+| S2 | Sekmeli çoklu not + aynı PDF'te iki farklı sayfayı yan yana açma | Goodnotes, Samsung Notes, Reddit/YKS | Orta | **v2.4** |
+| S3 | İki sayfa yan yana (kitap görünümü) + tek sayfa döndürme | Goodnotes, Flexcil, Notein, Notability | Orta | Döndürme **v2.5**; kitap görünümü yok |
 | S4 | PDF karanlık / sepya okuma modu (ton koruyan ters çevirme) | Notability 16.16.2, Samsung Notes, YouTube | Küçük | **v2.2** |
 | S5 | Yerel tablo oluşturma | Goodnotes, Notability en üst istek | Orta | Plan dışı / sonra |
 
 ### Katman A — Sınıf atlatan ve öne geçirenler
 | Sıra | Özellik | Kaynak | Efor | Durum |
 |---|---|---|---|---|
-| A1 | Katmanlar (gizle / kilitle / seçili katmanı paylaş) | Noteful, Goodnotes 6, ZoomNotes | Büyük | v2.4 |
+| A1 | Katmanlar (gizle / kilitle / seçili katmanı paylaş) | Noteful, Goodnotes 6, ZoomNotes | Büyük | Sonra |
 | A2 | PDF'ten çift yönlü alıntı (kaynağa zıplama) | Flexcil, LiquidText, MarginNote | Orta | **v2.3** (kaynağa zıplama) |
 | A3 | Özelleştirilebilir Apple Pencil Pro sıkma paleti | Notability, CollaNote | Orta | Sonra |
 | A4 | Çoklu etiket, akıllı klasör, kendi içindekiler ağacı | Noteful, Apple Notes, Samsung Notes | Küçük-Orta | Sonra |
-| A5 | El yazılı / resimli flashcard + yanlış soru defteri akışı | MarginNote, CollaNote, TR YKS yorumları | Orta | v2.4 |
+| A5 | El yazılı / resimli flashcard + yanlış soru defteri akışı | MarginNote, CollaNote, TR YKS yorumları | Orta | Sonra |
 | A6 | Bağlı şemalar ve akıllı oklar | Goodnotes 6, Freeform | Orta | Sonra |
 | A7 | Seçili metinde yerleşik sözlük ve çeviri | Flexcil, Noteful | Küçük | **v2.2** |
 | A8 | Katlanabilir bölümler + blok hizalama | Apple Notes iPadOS 18, Flexcil | Orta | Sonra |
@@ -64,7 +64,7 @@ Mevcut [not-uygulamasi-arastirmasi.md](not-uygulamasi-arastirmasi.md) ve v2.1 s�
 
 ## Seçilen rota: Rota 2 + Sıfır Kasma
 
-### Faz 1 — v2.2 (bu sürüm)
+### Faz 1 — v2.2
 - **S1:** `sayfalar/<pageID>.drawing` artımlı disk kaydı (eski `ink.drawing` ile geriye dönük tam uyumlu), ikili arama (`InkPages.pageIndex` / `pageRange`), artımlı `StrokeIndex`, yalnızca değişen sayfanın küçük resmini yenileyen `pageInkVersion`, `PDFCache` belge başına kilit, hafif undo snapshot'ları.
 - **S4:** `PDFTheme` (`.original`, `.dark`, `.sepia`) — renk tonlarını koruyan akıllı karanlık mod (`CIColorInvert` + `CIHueAdjust(π)` + `CIColorClamp`) ve sepya çarpım katmanı.
 - **A7:** PDF'te uzun basarak veya kement/metin seçiminden çevrimdışı sistem sözlüğü (`UIReferenceLibraryViewController`), iOS 17.4+ Apple `Translation`, kopyalama ve yapışkan not ekleme (`LookupSheet`).
@@ -74,7 +74,10 @@ Mevcut [not-uygulamasi-arastirmasi.md](not-uygulamasi-arastirmasi.md) ve v2.1 s�
 - **S3:** Tek sayfa 90° döndürme — **v2.5'te yapıldı**. İki sayfa yan yana (kitap görünümü) henüz yok.
 - **A2:** PDF'ten alıntı ve kaynağa zıplama — **v2.3'te yapıldı**. Kaynak sayfadan alıntılara geri gitme henüz yok.
 
-### Faz 3 — v2.4
+### v2.6 — Kâğıtlar
+- 58 yeni kâğıt, serbest renk ve şablon galerisi. Sıradaki öneriler: [agent-onerileri.md](agent-onerileri.md)
+
+### Faz 3 — sırada
 - **A1:** Sayfa başına mürekkep katmanları (gizle / kilitle / seçili katmanlarla dışa aktar).
 - **A5:** El yazılı ve resimli flashcard + yanlış soru defteri akışı.
 

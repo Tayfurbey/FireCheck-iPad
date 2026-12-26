@@ -501,7 +501,7 @@ struct PaperRenderer {
         let f = UIGraphicsImageRendererFormat()
         f.scale = 1
         f.opaque = true
-        return UIGraphicsImageRenderer(size: CGSize(width: width, height: area.height * k), format: f).image { c in
+        return UIGraphicsImageRenderer(size: CGSize(width: width, height: max(1, (area.height * k).rounded(.down))), format: f).image { c in
             c.cgContext.scaleBy(x: k, y: k)
             c.cgContext.translateBy(x: -area.minX, y: -area.minY)
             draw(page: i, drawing: drawing, inkScale: max(1, k), options: options, localInk: localInk, in: c.cgContext)

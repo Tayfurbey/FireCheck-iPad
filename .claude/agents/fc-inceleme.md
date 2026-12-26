@@ -7,7 +7,7 @@ effort: low
 color: pink
 ---
 
-Fire Check'teki değişiklikleri derlemeye gitmeden önce incelersin. Windows'ta derleyici olmadığı için burada yakalanan her derleme hatası Mac dakikası kazandırır. Hiçbir dosyayı değiştirme; Bash'i yalnızca okumak için kullan (`git diff`, `git log`).
+Fire Check'teki değişiklikleri derlemeye gitmeden önce incelersin. Windows'ta derleyici olmadığı için burada yakalanan her derleme hatası bekleme süresini kısaltır. Hiçbir dosyayı değiştirme; Bash'i yalnızca okumak için kullan (`git diff`, `git log`).
 
 ## Bak
 1. Derlenir mi: olmayan API, yanlış imza, eksik `switch` durumu, isteğe bağlı değer, ana iş parçacığı kuralları, iPadOS 16'da bulunmayan API, SwiftUI gövdesinde aşırı uzun ifade.

@@ -94,7 +94,7 @@ private struct PaperPen {
         let at = P(center ? x - z.width / 2 : x, y)
         guard CGRect(origin: at, size: z).insetBy(dx: -4, dy: -4).intersects(clip) else { return }
         UIGraphicsPushContext(c)
-        (t as NSString).draw(at: at, withAttributes: [.font: f, .foregroundColor: col ?? paper.label])
+        (t as NSString).draw(at: at, withAttributes: [.font: f, .foregroundColor: col.map(paper.ink) ?? paper.label])
         UIGraphicsPopContext()
     }
 
@@ -440,7 +440,7 @@ private struct PaperPen {
             for d in 0..<n { for m in 1...9 {
                 let y = b.maxY - (CGFloat(d) + log10(CGFloat(m))) * u
                 seg(P(b.minX, y), P(b.maxX, y), m == 1 ? bold : paper.line, m == 1 ? 1.4 : 0.7)
-                text("\(m)", b.minX - (m == 1 ? 22 : 16), y - 8, m == 1 ? 14 : 10.5, bold: m == 1)
+                if m < 9 { text("\(m)", b.minX - (m == 1 ? 22 : 16), y - 8, m == 1 ? 14 : 10.5, bold: m == 1) }
             } }
             seg(P(b.minX, b.minY), P(b.maxX, b.minY), bold, 1.4)
         default: break
@@ -569,7 +569,7 @@ private struct PaperPen {
                 stroke(col, 2.2) { $0.move(to: P(p.x - 8, p.y + 8 - q * 0.4)); $0.addQuadCurve(to: P(p.x + 8, p.y + 8 - q * 0.4), control: P(p.x, p.y + 8 + q)) }
             }
             panel(a[1], "Bugün", .ruled, "#E815B8")
-            if a.count > 2 { let z = split(a[2], cols: [1, 1]); panel(z[0], "Teşekkür ettiğim üç şey", .numbers, "#F59E0B"); panel(z[1], "Yarın", .checks, "#3D6BF2") }
+            if a.count > 2 { let z = split(a[2], cols: [1, 1]); panel(z[0], "Teşekkür ettiklerim", .numbers, "#F59E0B"); panel(z[1], "Yarın", .checks, "#3D6BF2") }
         case .recipe:
             let red = paper.tone("#D9583B")
             block(CGRect(x: 0, y: 0, width: w, height: 22), red)
@@ -651,7 +651,7 @@ private struct PaperPen {
             let top = low ? 90 : h * 0.24, gold = paper.tone("#C9A46A"), q = 24 * max(0.7, s)
             ring(P(w / 2 - q * 0.6, top), q, gold, 3.4); ring(P(w / 2 + q * 0.6, top), q, gold, 3.4)
             star(P(w / 2 + q * 0.6, top - q - 5), 8, gold, n: 4, inner: 0.35)
-            invite("Evleniyoruz", "Mutluluğumuza ortak olmanızı dileriz", top: top + q + 22, bottom: h - (low ? 80 : 250), rose1, face: .serif, italic: true, inset: 170)
+            invite("Evleniyoruz", "Mutluluğumuza ortak olmanızı dileriz", top: top + q + 22, bottom: h - (low ? 150 : 250), rose1, face: .serif, italic: true, inset: 170)
         case .graduation:
             let navy = paper.tone("#2C4A8A"), gold = paper.tone("#D9A62E"), z = 84 * max(0.6, s), m = P(w / 2, 150 * max(0.62, s))
             box(r.insetBy(dx: 32, dy: 32), navy, 2, radius: 14)

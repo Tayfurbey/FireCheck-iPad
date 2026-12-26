@@ -15,7 +15,7 @@ Fire Check'in testlerini yazar, indirilen sonuçları ve ekran görüntülerini 
 ## Dikkat
 - Test, özellik bozulduğunda gerçekten kırılmalı. Bir adım bulunamazsa sessizce atlama, testi düşür (`testDaily` klasör adımını bu yüzden kaçırmıştı).
 - Geçsin diye beklentiyi gevşetme ya da testi kapatma.
-- Mantığı birim testle dene; arayüz testini yalnızca ekranda görülmesi gerekene yaz, Mac dakikası harcar.
+- Mantığı birim testle dene; arayüz testini yalnızca ekranda görülmesi gerekene yaz, yavaş çalışır. Kâğıt tasarımlarının görüntüleri `testPaperSheets` ile `paper-*.png` olarak çıkar.
 - Yeni arayüz testi eklersen adını `test.yml` varsayılan listesine, ekran görüntüsü önekini `tools/ci_test.sh` içindeki listeye ekle.
 - Sonuçlar `shots/<çalışma no>/`, toplu sayfalar `shots/*.png`. Görüntüyü açıp bak; üst üste binme, kesik yazı, yanlış renk ve eksik düğme ara. Bakmadığın görüntüyü raporda belirt.
 
