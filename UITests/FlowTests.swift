@@ -212,6 +212,34 @@ final class FlowTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    /// Köşedeki dışa aktarma düğmesi boş notta ve yakınlaştırılmış sayfada
+    func testCorner() {
+        launch()
+        newNote()
+        func opens(_ name: String) {
+            hit("cornerExport")
+            let ok = app.buttons["sheetOK"].waitForExistence(timeout: 12)
+            shot("corner-\(name)")
+            XCTAssertTrue(ok, "köşe düğmesi: \(name)")
+            if ok { app.buttons["sheetClose"].tap(); sleep(2) }
+        }
+        print("KOSE \(any("cornerExport").frame) \(app.windows.firstMatch.frame)")
+        opens("1-bos")
+        app.buttons["tool-hand"].tap()
+        opens("2-el")
+        app.scrollViews["canvas"].pinch(withScale: 1.8, velocity: 2)
+        sleep(2)
+        opens("3-yakin")
+        drag(0.95, 0.75, 0.1, 0.75)
+        sleep(1)
+        opens("4-kaymis")
+        hit("more")
+        sleep(1)
+        app.buttons["Dışa aktar"].tap()
+        XCTAssertTrue(app.buttons["sheetOK"].waitForExistence(timeout: 12), "menüden")
+        shot("corner-5-menu")
+    }
+
     /// Uzun basınca açılan not kâğıdı, yana kaydırma payı ve köşedeki dışa aktarma düğmesi
     func testFold() {
         launch()
