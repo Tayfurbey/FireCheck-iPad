@@ -38,9 +38,52 @@ final class PaperLayer: CATiledLayer {
     }
 }
 
-final class PaperView: UIView {
+final class TileView: UIView {
     override class var layerClass: AnyClass { PaperLayer.self }
     var paper: PaperLayer { layer as! PaperLayer }
+}
+
+/// Bir sayfanın kâğıdı. Keskin karolar bellek azalınca düşebilir ve bir süre geri gelmez;
+/// yerlerinde boşluk görünmesin diye altlarında sayfanın düşük çözünürlüklü bir kopyası durur.
+final class PaperView: UIView {
+    private let under = UIImageView(), tiles = TileView()
+    private var shown: (Page, Paper, PDFTheme)?
+    private var job: Task<Void, Never>?
+
+    init() {
+        super.init(frame: .zero)
+        tiles.layer.contentsScale = UIScreen.main.scale
+        for v in [under, tiles] {
+            v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(v)
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit { job?.cancel() }
+
+    func redraw() { tiles.paper.setNeedsDisplay() }
+
+    func show(_ page: Page, _ color: Paper, _ theme: PDFTheme, _ dir: URL) {
+        tiles.paper.show(page, color, theme, dir)
+        if let s = shown, s.0 == page, s.1 == color, s.2 == theme { return }
+        shown = (page, color, theme)
+        under.image = nil
+        job?.cancel()
+        job = Task { [weak self] in
+            let image = await Task.detached(priority: .utility) { Self.copy(page, color, theme, dir) }.value
+            if !Task.isCancelled { self?.under.image = image }
+        }
+    }
+
+    nonisolated static func copy(_ page: Page, _ color: Paper, _ theme: PDFTheme, _ dir: URL) -> UIImage {
+        let k = min(1, 1600 / page.w), f = UIGraphicsImageRendererFormat()
+        f.scale = 1
+        f.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: page.w * k, height: page.height * k), format: f).image { c in
+            c.cgContext.scaleBy(x: k, y: k)
+            PaperRenderer.drawPaper(page, color: color, pdfTheme: theme, dir: dir, in: c.cgContext)
+        }
+    }
 }
 
 /// PencilKit dokunuşları kendi katmanına yönlendirir; metin modunda önce metin/resim katmanına sorulur.
@@ -356,14 +399,13 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
                 keep.insert(page.id)
                 let v = papers[page.id] ?? {
                     let v = PaperView()
-                    v.layer.contentsScale = UIScreen.main.scale
                     pagesView.addSubview(v)
                     papers[page.id] = v
                     return v
                 }()
                 v.backgroundColor = bg
-                if v.frame != r { v.frame = r; v.paper.setNeedsDisplay() }
-                v.paper.show(page, model.note.paper(for: page), theme, model.dir)
+                if v.frame != r { v.frame = r; v.redraw() }
+                v.show(page, model.note.paper(for: page), theme, model.dir)
             }
         }
         for (id, v) in papers where !keep.contains(id) {
@@ -427,6 +469,8 @@ final class CanvasController: UIViewController, PKCanvasViewDelegate, UIPencilIn
     func applyTool() {
         let t = model.tools, text = t.kind == .text, hand = t.kind == .hand, live = !model.replay && !model.readOnly
         if !text { items.endEditing(true) }
+        // Kalem dışındaki araçlarda sistemin "Tümünü Seç / Boşluk Gir" menüsü açılmasın (iPadOS 18'den öncesinde kapatılamıyor)
+        if #available(iOS 18.0, *) { canvas.isDrawingEnabled = !text && !hand && !t.kind.isOverlay && live }
         canvas.tool = t.pkTool()
         // .anyInput açıkken PencilKit kaydırmaya iki parmak ister; gezinirken ve salt okunurken tek parmak yetsin
         canvas.drawingPolicy = t.fingerDraws && !hand && live ? .anyInput : .pencilOnly

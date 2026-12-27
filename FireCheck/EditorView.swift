@@ -239,14 +239,13 @@ struct EditorView: View {
             ZStack(alignment: .top) {
                 CanvasHost(model: model).ignoresSafeArea(.container)
                 if model.focus {
-                    Button { model.focus = false } label: { barIcon("arrow.down.right.and.arrow.up.left") }.opacity(0.35).tint(slate)
+                    Button { model.focus = false } label: { barIcon("arrow.down.right.and.arrow.up.left").opacity(0.35).background(Color(model.note.paper.background).opacity(0.9), in: Circle()) }.tint(slate)
                         .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 12)
                         .accessibilityLabel("Odaktan çık").accessibilityIdentifier("exitFocus")
                 } else {
                     bars(g.size.width).padding(.horizontal, 12).padding(.top, 6)
                 }
                 if !model.focus, !model.zoomPanel {
-                    // Alt güvenli alana uzatılmaz: orada dokunuş düğmeye ulaşmıyor
                     VStack {
                         Spacer()
                         HStack { Spacer(); cornerExport }
@@ -508,9 +507,13 @@ struct EditorView: View {
     /// Sağ alttaki belli belirsiz dışa aktarma düğmesi
     private var cornerExport: some View {
         Button { sheet = .export } label: {
-            Image(systemName: "square.and.arrow.up").font(.system(size: 13)).frame(width: 36, height: 36).contentShape(Rectangle())
+            Image(systemName: "square.and.arrow.up").font(.system(size: 13)).frame(width: 36, height: 36)
+                .foregroundStyle((model.note.paper.isDark ? Color.white : Color.black).opacity(0.25))
+                // Dolu zemin şart: saydam düğmede dokunuş arkadaki tuvale geçiyor
+                .background(Color(model.note.paper.background).opacity(0.9), in: Circle())
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).foregroundStyle(model.note.paper.isDark ? Color.white : Color.black).opacity(0.22)
+        .buttonStyle(.plain)
         .disabled(exporting)
         .accessibilityLabel("Dışa aktarma seçenekleri").accessibilityIdentifier("cornerExport")
     }

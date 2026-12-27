@@ -220,13 +220,15 @@ final class FlowTests: XCTestCase {
             hit("cornerExport")
             let ok = app.buttons["sheetOK"].waitForExistence(timeout: 12)
             shot("corner-\(name)")
-            if !ok { for y in [0.1, 0.9] { any("cornerExport").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).tap(); print("KOSE \(y) \(app.buttons["sheetOK"].waitForExistence(timeout: 5)) \(any("cornerExport").isHittable)") } }
             XCTAssertTrue(ok, "köşe düğmesi: \(name)")
             if ok { app.buttons["sheetClose"].tap(); sleep(2) }
         }
-        print("KOSE \(any("cornerExport").frame) \(app.windows.firstMatch.frame)")
         opens("1-bos")
         app.buttons["tool-hand"].tap()
+        at(0.5, 0.6).tap()
+        sleep(1)
+        shot("corner-2-menu")
+        XCTAssertFalse(app.menuItems.firstMatch.exists || app.buttons["Tümünü Seç"].exists || app.staticTexts["Tümünü Seç"].exists, "sistem menüsü açılmamalı")
         opens("2-el")
         app.scrollViews["canvas"].pinch(withScale: 1.8, velocity: 2)
         sleep(2)
@@ -239,6 +241,19 @@ final class FlowTests: XCTestCase {
         app.buttons["Dışa aktar"].tap()
         XCTAssertTrue(app.buttons["sheetOK"].waitForExistence(timeout: 12), "menüden")
         shot("corner-5-menu")
+        app.buttons["sheetClose"].tap()
+        sleep(2)
+        // Odak modundan düğmesiyle çıkılır
+        hit("more")
+        sleep(1)
+        app.buttons["Görünüm"].tap()
+        sleep(1)
+        app.buttons["Odak modu"].tap()
+        XCTAssertTrue(any("exitFocus").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("corner-6-focus")
+        hit("exitFocus")
+        XCTAssertTrue(app.buttons["undo"].waitForExistence(timeout: 5), "odak modundan çıkılmalı")
     }
 
     /// Uzun basınca açılan not kâğıdı, yana kaydırma payı ve köşedeki dışa aktarma düğmesi
