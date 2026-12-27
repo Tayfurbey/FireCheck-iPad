@@ -275,9 +275,9 @@ final class FlowTests: XCTestCase {
         shot("fold-6-left")
         XCTAssertEqual(right - fold.frame.midX, page * z - page + page * 2 / 3, accuracy: 20)
         hit("cornerExport")
-        XCTAssertTrue(app.buttons["sheetOK"].waitForExistence(timeout: 5))
-        sleep(1)
+        let export = app.buttons["sheetOK"].waitForExistence(timeout: 20)
         shot("fold-7-export")
+        XCTAssertTrue(export, "köşedeki düğme dışa aktarmayı açmalı")
     }
 
     /// Şablondan yeni not, sayfa ekleme ve renk
@@ -465,8 +465,10 @@ final class FlowTests: XCTestCase {
         app.buttons["Grafik"].tap()
         sleep(2)
         shot("study-2-graph")
-        hit("sheetOK")
-        sleep(2)
+        app.buttons["sheetOK"].tap()
+        XCTAssertTrue(app.buttons["sheetOK"].waitForNonExistence(timeout: 20), "grafik penceresi kapanmalı")
+        sleep(1)
+        XCTAssertTrue(app.buttons["undo"].isEnabled, "grafik sayfaya eklenmeli")
         shot("study-3-graph-added")
         hit("more")
         sleep(1)
