@@ -220,6 +220,7 @@ final class FlowTests: XCTestCase {
             hit("cornerExport")
             let ok = app.buttons["sheetOK"].waitForExistence(timeout: 12)
             shot("corner-\(name)")
+            if !ok { for y in [0.1, 0.9] { any("cornerExport").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: y)).tap(); print("KOSE \(y) \(app.buttons["sheetOK"].waitForExistence(timeout: 5)) \(any("cornerExport").isHittable)") } }
             XCTAssertTrue(ok, "köşe düğmesi: \(name)")
             if ok { app.buttons["sheetClose"].tap(); sleep(2) }
         }

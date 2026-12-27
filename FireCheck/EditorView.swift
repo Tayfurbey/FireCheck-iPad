@@ -246,8 +246,13 @@ struct EditorView: View {
                     bars(g.size.width).padding(.horizontal, 12).padding(.top, 6)
                 }
                 if !model.focus, !model.zoomPanel {
-                    cornerExport.padding(6).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .ignoresSafeArea(.container, edges: .bottom).ignoresSafeArea(.keyboard)
+                    // Alt güvenli alana uzatılmaz: orada dokunuş düğmeye ulaşmıyor
+                    VStack {
+                        Spacer()
+                        HStack { Spacer(); cornerExport }
+                    }
+                    .padding(.trailing, 6)
+                    .ignoresSafeArea(.keyboard)
                 }
                 if showPages {
                     Color.black.opacity(0.08).ignoresSafeArea().onTapGesture { showPages = false }
